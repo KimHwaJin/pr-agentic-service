@@ -965,7 +965,7 @@ section2("5. API 키와 권한", ["5.1 호출자와 권한 한눈에 보기", "5
   s = S("5.6 제한과 공통 오류");
   y = T(s, ["항목", "값", "넘으면"], [
     ["요청 본문 (이 서비스)", "32MB (REQUEST_MAX_BYTES)", "413 TOO_LARGE"],
-    ["요청 본문 (executor)", "30MB", "413 REQUEST_BODY_TOO_LARGE"],
+    ["요청 본문 (executor)", "30MiB", "413 REQUEST_BODY_TOO_LARGE"],
     ["업로드 파일 (batch)", "10MiB", "413 UPLOAD_TOO_LARGE"],
     ["executor 응답 대기", "30초 (EXECUTOR_TIMEOUT_SECONDS)", "504 EXECUTOR_TIMEOUT"],
     ["batch 응답 대기", "60초", "504"],
@@ -1031,7 +1031,7 @@ section2("6. executor (코드 실행)", ["6.1 특성과 개념", "6.2 경로와 
   s = S("6.3 한 번 실행하고 끝 (SINGLE)");
   steps(s, [
     ["제출", "POST /executions. 202와 execution_id를 받습니다. 상태는 QUEUED입니다."],
-    ["상태 확인", "GET /executions/{id}를 2~5초 간격으로 읽습니다. SUCCEEDED, FAILED, CANCELLED에서 멈춥니다."],
+    ["상태 확인", "GET /executions/{id}를 2~5초 간격으로 읽거나 ?wait_seconds=로 기다립니다(6.7절). SUCCEEDED, FAILED, CANCELLED에서 멈춥니다."],
     ["결과 요약", "GET /executions/{id}/result로 Step별 상태와 출력 요약을 봅니다."],
     ["출력 원문", "필요하면 GET /executions/{id}/notebook?view=FULL로 셀 코드와 출력 전체를 읽습니다."],
   ], { y: Y0, h: 1.55, fontSize: 11.5 });
@@ -1095,8 +1095,8 @@ section2("6. executor (코드 실행)", ["6.1 특성과 개념", "6.2 경로와 
   ], [3.9, 1.0, 7.43], { fontSize: 10.5, mono: [0] });
   bullets(s, [
     "본문에 context, tenant_id, actor를 넣지 않습니다(422). 사용자, 프로젝트, 세션, tenant는 헤더와 키로 정해지고 created_by는 X-User-Id로 기록됩니다.",
-    "코드는 INLINE으로만 보냅니다. 한도를 넘으면 422 INVALID_EXECUTION_SPEC이고 details[].context에 한도와 실제 값이 들어갑니다.",
-  ], { y: y + 0.1, h: 0.9, fontSize: 11.5 });
+    "코드는 INLINE으로만 보내고 Step 하나의 코드는 256KiB까지입니다. 한도를 넘으면 422 INVALID_EXECUTION_SPEC이고 details[].context에 한도와 실제 값이 들어갑니다. executor가 받지 않는 profile은 422 UNSUPPORTED_RUNTIME_PROFILE입니다.",
+  ], { y: y + 0.1, h: 1.0, fontSize: 11 });
 
   s = S("6.5 결과를 보고 이어서 실행 (MULTI)");
   code(s, [
@@ -1246,7 +1246,10 @@ section2("6. executor (코드 실행)", ["6.1 특성과 개념", "6.2 경로와 
     ["created_by, updated_by", "그 쓰기를 한 X-User-Id"],
     ["created_by_client, updated_by_client", "executor가 본 호출 서비스의 이름. 이 서비스를 거친 요청은 모두 이 서비스의 이름으로 기록되고, 호출자 키의 이름이 아닙니다"],
   ], [3.8, 8.53], { fontSize: 11.5, mono: [0] });
-  note(s, "현재 상태의 원본입니다. 이벤트나 다른 응답과 다르면 이 응답을 기준으로 판단합니다.", y + 0.15);
+  bullets(s, [
+    "현재 상태의 원본입니다. 이벤트나 다른 응답과 다르면 이 응답을 기준으로 판단합니다.",
+    "?wait_seconds=N(0~30, 기본 0)을 붙이면 실행이 WAITING_FOR_OPERATION이나 끝 상태가 될 때까지 최대 N초 응답을 붙잡았다가, 시간이 다 되면 그때의 상태를 줍니다. 이 서비스의 executor 응답 대기(EXECUTOR_TIMEOUT_SECONDS, 기본 30초)보다 충분히 작은 값을 씁니다. 같은 값이면 504가 날 수 있습니다.",
+  ], { y: y + 0.1, h: 1.1, fontSize: 11 });
 
   s = S("6.8 결과 읽기");
   steps(s, [
@@ -1339,7 +1342,7 @@ section2("6. executor (코드 실행)", ["6.1 특성과 개념", "6.2 경로와 
     ["name", "선택", "1~255자"],
     ["description", "선택", "4000자 이하"],
     ["media_type", "선택", "예: text/markdown"],
-    ["append_to_notebook", "선택", "true면 Markdown 셀로 실행 노트북 끝에 붙입니다"],
+    ["append_to_notebook", "선택", "true면 Markdown 셀로 실행 노트북 끝에 붙입니다. type이 REPORT일 때만 됩니다"],
     ["metadata", "선택", "호출자 값"],
   ], [2.6, 0.9, 3.9], { y: 2.1, fontSize: 11.5, mono: [0] });
   code(s, [
@@ -1393,12 +1396,15 @@ section2("6. executor (코드 실행)", ["6.1 특성과 개념", "6.2 경로와 
     ["409", "EXECUTION_VERSION_CONFLICT", "expected_version이 현재와 다름", "상태를 다시 읽고 판단"],
     ["409", "INVALID_STATE_TRANSITION", "지금 상태에서 할 수 없음(끝난 실행 취소, 대기 중이 아닌데 추가 등)", "상태 확인"],
     ["409", "IDEMPOTENCY_CONFLICT", "같은 멱등키에 다른 본문", "새 작업은 새 키로"],
-    ["413", "REQUEST_BODY_TOO_LARGE", "본문 30MB 초과", "코드 줄이기"],
+    ["409", "EXECUTION_NOTEBOOK_NOT_AVAILABLE, ARTIFACT_CONTENT_UNAVAILABLE", "노트북이 아직 없음, 결과물이 AVAILABLE이 아니라 내용을 줄 수 없음", "잠시 뒤 다시"],
+    ["413", "REQUEST_BODY_TOO_LARGE", "본문 30MiB 초과", "코드 줄이기"],
     ["422", "REQUEST_VALIDATION_ERROR", "필수 값 누락, 타입과 길이와 패턴 오류, 모르는 필드", "details대로 고치기"],
     ["422", "INVALID_EXECUTION_SPEC", "규칙 위반: Step 수와 크기와 시간 한도, sequence 순서, SINGLE과 MULTI 규칙", "details[].type과 context대로 고치기"],
+    ["422", "UNSUPPORTED_RUNTIME_PROFILE, INVALID_CURSOR, NOTEBOOK_READ_ERROR", "받지 않는 profile, 잘못된 cursor, 노트북 페이지 값 오류나 깨진 노트북", "값 확인"],
+    ["400", "ARTIFACT_REGISTRATION_ERROR", "결과물로 저장할 내용이 비었거나 너무 큼", "내용 확인"],
     ["500", "INTERNAL_ERROR", "executor 내부 오류", "X-Request-ID와 함께 문의"],
-    ["503", "DATABASE_UNAVAILABLE", "executor DB 일시 장애", "같은 멱등키로 잠시 뒤"],
-  ], [0.8, 4.4, 4.6, 2.53], { y: 1.75, fontSize: 11.5, mono: [1] });
+    ["503", "DATABASE_UNAVAILABLE, RUNTIME_UNAVAILABLE", "executor DB 일시 장애, 런타임이 커널 정보를 주지 않음", "같은 멱등키로 잠시 뒤"],
+  ], [0.8, 4.4, 4.6, 2.53], { y: 1.75, fontSize: 10.5, mono: [1] });
   note(s, "오류의 모양은 2.5절과 같습니다. details는 항상 있고(없으면 빈 목록), 잘못된 값마다 location, type, context(한도와 실제 값)가 들어갑니다.", y + 0.2);
 
   s = S("6.14 오류 코드: INVALID_EXECUTION_SPEC의 details[].type");
@@ -1551,11 +1557,11 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
   ], [5.2, 1.6, 5.53], { fontSize: 11.5, mono: [2] });
   y = sub(s, "응답의 필드", y + 0.2);
   T(s, ["응답", "필드"], [
-    ["ScriptView", "id, name, type(NOTEBOOK), user_id(소유자), revision(If-Match에 쓰는 번호), latest_version(VersionView), created_at, updated_at, created_by, updated_by"],
+    ["ScriptView", "id, name, type(NOTEBOOK), user_id(소유자), revision(If-Match에 쓰는 번호), latest_version(VersionView), created_at, updated_at, created_by, updated_by, created_by_client, updated_by_client"],
     ["VersionView", "id, script_id, version_number, filename, sha256, code_hash, size_bytes, cells{total, executable, skipped}"],
     ["VersionDetail", "VersionView에 cell_list[{index, type, executed, sequence}]가 더해집니다. executed가 true인 셀이 Step이 되고 sequence가 그 Step 번호입니다. 빈 셀과 Markdown 셀은 건너뜁니다"],
   ], [2.0, 10.33], { y, fontSize: 11.5, mono: [0] });
-  note(s, "화면에서는 /view/batch-scripts/{script_id}/versions/{version_id}로 버전의 노트북을 Step 번호 표시와 함께 엽니다.", 6.5);
+  note(s, "name은 1~255자이고 생략하면 파일 이름에서 확장자를 뺀 값이 됩니다. created_by_client는 batch가 본 호출 서비스 이름(이 서비스)입니다. 화면에서는 /view/batch-scripts/{script_id}/versions/{version_id}로 버전의 노트북을 Step 번호와 함께 엽니다.", 6.4);
 
   s = S("7.6 배치 등록 (POST /batches)");
   code(s, [
@@ -1595,39 +1601,57 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
 
   s = S("7.7 일정 (schedule.definition)");
   y = T(s, ["일정", "definition", "메모"], [
-    ["한 번", "{\"kind\": \"ONCE\", \"at\": \"2026-12-01T09:00:00+09:00\"}", "시간대를 포함한 시각"],
-    ["간격", "{\"kind\": \"INTERVAL\", \"seconds\": 1800, \"anchor\": null}", "60~31536000초"],
-    ["매일", "{\"kind\": \"CALENDAR\", \"frequency\": \"DAILY\", \"at\": \"08:00:00\"}", "at은 서울 시각. 시간대 없이"],
-    ["매주", "{\"kind\": \"CALENDAR\", \"frequency\": \"WEEKLY\", \"at\": \"08:00:00\",\n \"weekdays\": [\"MON\", \"FRI\"]}", "요일은 MON~SUN"],
+    ["한 번", "{\"kind\": \"ONCE\", \"at\": \"2026-12-01T09:00:00+09:00\"}", "시간대를 포함한 시각. start_at 이상, end_at 미만"],
+    ["간격", "{\"kind\": \"INTERVAL\", \"seconds\": 1800, \"anchor\": null}", "60~31536000초. anchor는 주기의 기준 시각"],
+    ["매일", "{\"kind\": \"CALENDAR\", \"frequency\": \"DAILY\", \"at\": \"08:00:00\"}", "at은 서울 시각. 시간대와 소수 초 없이"],
+    ["매주", "{\"kind\": \"CALENDAR\", \"frequency\": \"WEEKLY\", \"at\": \"08:00:00\",\n \"weekdays\": [\"MON\", \"FRI\"]}", "weekdays 필수. MON~SUN"],
     ["매월 (날짜)", "{\"kind\": \"CALENDAR\", \"frequency\": \"MONTHLY\", \"at\": \"09:00:00\",\n \"month_days\": [1, 15]}", "말일은 \"last_day\": true"],
     ["매월 (몇째 요일)", "{\"kind\": \"CALENDAR\", \"frequency\": \"MONTHLY\", \"at\": \"09:00:00\",\n \"nth_weekdays\": [{\"weekday\": \"MON\", \"nth\": 1}]}", "nth는 1~5 또는 -1(마지막)"],
-    ["Cron", "{\"kind\": \"CRON\", \"expression\": \"*/10 9-17 * * MON-FRI\"}", "5필드 또는 @hourly 등. 초, L, W, # 표기는 안 됩니다"],
+    ["Cron", "{\"kind\": \"CRON\", \"expression\": \"*/10 9-17 * * MON-FRI\"}", "5필드 또는 매크로. 128자 이하"],
   ], [1.9, 6.9, 3.53], { fontSize: 10.5, mono: [1] });
-  y = sub(s, "지킬 것", y + 0.15);
+  y = sub(s, "지킬 것", y + 0.12);
   bullets(s, [
     "시간대는 Asia/Seoul입니다. start_at, end_at, ONCE의 at은 +09:00을 붙인 ISO 8601로 보냅니다. 브라우저의 datetime-local 값은 시간대가 없으므로 그대로 보내지 않습니다.",
-    "시작 시각 전과 종료 시각 뒤에는 돌지 않습니다. 간격 일정은 시작 시각부터 세고, 시작 시각이 없으면 만든 시각부터 셉니다.",
-    "기간을 날짜로 받으면 start_at은 시작일 00:00:00, end_at은 종료일 23:59:59로 보냅니다(종료일 포함).",
-    "일정 없이 등록한 배치는 수동 실행(POST /batches/{id}/runs)으로만 돕니다.",
-  ], { y, h: 1.9, fontSize: 11.5 });
+    "start_at 시각은 포함하고 end_at 시각은 포함하지 않습니다. end_at은 start_at보다 뒤여야 합니다. 종료일까지 돌리려면 end_at을 종료일 23:59:59로 보냅니다.",
+    "간격 일정의 anchor를 생략하면 start_at이, 그것도 없으면 저장한 시각이 기준이 됩니다. 응답의 anchor에 채워진 값이 옵니다.",
+    "매월 일정은 month_days, last_day, nth_weekdays 가운데 하나 이상이 필요하고, 함께 쓰면 어느 하나에 맞는 날마다 돕니다.",
+    "Cron은 요일과 월 이름(MON, JAN)과 @yearly, @annually, @monthly, @weekly, @daily, @midnight, @hourly를 받습니다. 초 필드와 L, W, #은 안 됩니다. 일과 요일을 둘 다 지정하면 둘 중 하나만 맞아도 돕니다.",
+  ], { y, h: 2.1, fontSize: 11 });
 
   s = S("7.8 정책 (policy)");
   lead(s, "앞 실행이 아직 끝나지 않았을 때(overlap)와 예약 시각을 놓쳤을 때(misfire) 어떻게 할지를 정합니다. 고른 mode가 쓰는 필드만 보냅니다. 다른 필드를 함께 보내면 422입니다.", Y0, 0.75);
   y = T(s, ["구분", "mode", "동작", "필드 (기본값, 범위)"], [
-    ["overlap", "SKIP (기본)", "앞 run이 끝나지 않았으면 이번 실행을 건너뜁니다", ""],
-    ["overlap", "QUEUE", "앞 run이 끝날 때까지 줄을 섭니다", "max_queued (100, 1~10000)"],
-    ["overlap", "PARALLEL", "동시에 실행합니다", "max_concurrent (필수, 1~100), max_queued (100)"],
-    ["overlap", "REPLACE", "진행 중인 run을 취소하고 새로 실행합니다", ""],
-    ["misfire", "SKIP (기본)", "제때 돌지 못한 예약은 건너뜁니다", "grace_seconds (300, 1~86400)"],
-    ["misfire", "LATEST", "놓친 예약 가운데 마지막 한 번만 실행합니다", "grace_seconds"],
-    ["misfire", "CATCH_UP", "놓친 예약을 한도 안에서 따라잡아 실행합니다", "grace_seconds, max_runs (10, 1~1000), max_age_seconds (86400, 60~31536000)"],
-  ], [1.3, 1.9, 4.6, 4.53], { y: 2.1, fontSize: 11.5, mono: [0, 1] });
-  y = sub(s, "실행되지 않고 지나간 예약 (GET /batches/{id}/skipped-windows)", y + 0.2);
-  T(s, ["reason", "뜻"], [
-    ["DISABLED, DELETED, SCHEDULE_REPLACED", "배치가 꺼져 있던 동안, 배치를 삭제해서, 일정을 바꿔서"],
-    ["MISFIRE_SKIP, MISFIRE_LATEST, MISFIRE_CATCH_UP", "제때 돌지 못해 건너뜀, 마지막 한 번만 실행하고 나머지를 건너뜀, 따라잡기 한도를 넘어 건너뜀"],
+    ["overlap", "SKIP (기본)", "제출 대기(QUEUED)나 실행 중(RUNNING)인 run이 있으면 새 run을 SKIPPED(skip_reason OVERLAP)로 남깁니다", ""],
+    ["overlap", "QUEUE", "한 번에 하나씩 순서대로 실행합니다. 기다리는 run이 max_queued개면 새 run은 SKIPPED(SKIPPED_CAPACITY)입니다", "max_queued (100, 1~10000)"],
+    ["overlap", "PARALLEL", "max_concurrent개까지 동시에 실행하고 나머지는 기다립니다. 대기 한도는 QUEUE와 같습니다", "max_concurrent (필수, 1~100), max_queued (100)"],
+    ["overlap", "REPLACE", "기다리던 run은 바로 CANCELLED로 만들고 실행 중인 run에는 취소를 요청한 뒤, 멈추면 새 run을 시작합니다", ""],
+    ["misfire", "SKIP (기본)", "놓친 예약을 모두 건너뜁니다", "grace_seconds (300, 1~86400)"],
+    ["misfire", "LATEST", "놓친 예약 가운데 가장 최근 한 번만 실행합니다", "grace_seconds"],
+    ["misfire", "CATCH_UP", "놓친 예약을 최근 것부터 max_runs개까지, max_age_seconds보다 오래되지 않은 것만 실행합니다", "grace_seconds, max_runs (10, 1~1000), max_age_seconds (86400, 60~31536000)"],
+  ], [1.1, 1.5, 6.0, 3.73], { y: 2.05, fontSize: 10.5, mono: [0, 1] });
+  bullets(s, [
+    "grace_seconds는 지각 허용 시간입니다. 예약 시각에서 이 시간 안에 접수되면 늦어도 그대로 실행하고, 이 시간을 넘긴 예약만 놓친 것으로 보고 misfire 정책을 적용합니다. 서버가 오래 멈췄던 경우가 여기에 해당합니다.",
+    "결과 수집(COLLECTING) 중인 run은 실행 중으로 세지 않습니다. 코드 실행이 끝나면 다음 run이 시작됩니다.",
+    "수동 실행도 overlap 정책을 따릅니다(7.11절). misfire는 예약 실행에만 적용됩니다.",
+    "PATCH로 mode를 바꾸면 그 구간은 새 mode의 기본값에서 시작합니다. mode에 맞지 않는 필드는 422 INVALID_POLICY입니다.",
+  ], { y: y + 0.3, h: 1.6, fontSize: 11 });
+
+  s = S("7.8 정책: 건너뛴 예약 (skipped-windows)");
+  lead(s, "GET /batches/{id}/skipped-windows는 예약 시각이 됐지만 실행하지 않은 구간을 최신순으로 줍니다. limit(1~100, 기본 50)과 cursor를 받습니다. 배치가 꺼져 있던 동안의 예약은 기록하지 않습니다.", Y0, 0.75);
+  y = T(s, ["reason", "뜻"], [
+    ["MISFIRE_SKIP, MISFIRE_LATEST, MISFIRE_CATCH_UP", "grace_seconds를 넘겨 놓친 예약 가운데 그 misfire 정책이 실행하지 않은 구간"],
+    ["REPLACED_BY_LATEST", "overlap이 REPLACE인데 예약이 여러 개 밀려 있어 가장 최근 것만 실행함"],
+    ["DISABLED, DELETED, SCHEDULE_REPLACED", "끄기, 삭제, 일정 변경을 하는 시점에 이미 시각이 됐지만 아직 접수되지 않은 예약"],
+    ["OWNER_DEACTIVATED, TENANT_REVOKED", "소유자 비활성화, tenant 폐기로 꺼지는 시점에 이미 시각이 된 예약"],
+    ["SCHEDULER_ERROR", "예약 접수가 거듭 실패해 건너뜀. 기본 300초 간격으로 3번 다시 시도한 뒤입니다"],
+  ], [5.2, 7.13], { y: 2.1, fontSize: 11.5, mono: [0] });
+  y = sub(s, "항목의 필드", y + 0.2);
+  y = T(s, ["필드", "설명"], [
+    ["id, batch_id, config_number", "항목 ID, 배치, 그때의 배치 설정 번호"],
+    ["from_at, until_at, occurrences", "건너뛴 구간의 시작과 끝, 그 구간에 들어 있던 예약 수"],
+    ["reason, created_at", "위 표의 이유, 기록한 시각"],
   ], [5.2, 7.13], { y, fontSize: 11.5, mono: [0] });
-  note(s, "각 항목은 from_at, until_at(건너뛴 구간), occurrences(그 구간의 예약 수), reason을 가집니다. 수동 실행도 overlap 정책을 따릅니다.", 6.55);
+  note(s, "여기에는 접수되지 않은 예약만 남습니다. overlap 정책으로 건너뛴 실행은 run(status SKIPPED)으로 실행 이력에 남습니다.", Math.min(y + 0.2, 6.5));
 
   s = S("7.9 배치 수정 (PATCH /batches/{id})");
   lead(s, "바꿀 필드만 보냅니다. Idempotency-Key와 If-Match가 필수이고, 성공하면 새 BatchView와 새 ETag가 옵니다.", Y0, 0.4);
@@ -1635,12 +1659,15 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
     ["{}", "422. 바꿀 필드가 하나는 있어야 합니다"],
     ["name, script_id, runtime, policy에 null", "422. null로 지울 수 없는 필드입니다"],
     ["script_version_number: 숫자", "그 버전으로 고정합니다"],
-    ["script_version_number: null", "지금의 최신 버전으로 다시 고정합니다"],
+    ["script_version_number: null, 또는 script_id만", "그 스크립트의 지금 최신 버전으로 다시 고정합니다"],
     ["schedule: null", "일정을 지웁니다. 켜져 있는 배치면 409 SCHEDULE_REQUIRED입니다"],
-    ["schedule: 같은 일정", "새 일정으로 보고 간격 실행의 주기를 지금부터 다시 셉니다. 일정이 그대로면 schedule을 본문에서 뺍니다"],
-    ["policy의 한 구간만", "구간별로 합쳐집니다. 다른 mode로 바꾸면 그 구간이 새 mode의 기본값으로 바뀝니다"],
+    ["schedule: 일정", "보낸 일정으로 바꿉니다. anchor 없는 간격 일정은 지금이 새 기준이 됩니다. 일정이 그대로면 schedule을 본문에서 뺍니다. 켜져 있는 배치에 남은 실행 시각이 없는 일정을 보내면 422 NO_FUTURE_OCCURRENCE입니다"],
+    ["policy의 한 구간만", "구간별로 합쳐집니다. 다른 mode로 바꾸면 그 구간이 새 mode의 기본값으로 바뀝니다. mode에 맞지 않는 필드는 422 INVALID_POLICY입니다"],
   ], [4.2, 8.13], { y: 1.75, fontSize: 11.5, mono: [0] });
-  note(s, "배치를 다른 프로젝트로 옮기거나 소유자를 바꾸는 필드는 없습니다. 새 배치를 등록합니다.", y + 0.2);
+  bullets(s, [
+    "name만 바꾸면 revision만 오릅니다. 스크립트, 버전, 런타임, 일정, 정책 가운데 하나라도 바꾸면 config_number도 1 오르고 새 설정이 됩니다. 이미 만들어진 run은 자기 config_number의 설정으로 돕니다.",
+    "배치를 다른 프로젝트로 옮기거나 소유자를 바꾸는 필드는 없습니다. 새 배치를 등록합니다.",
+  ], { y: y + 0.15, h: 1.1, fontSize: 11.5 });
 
   s = S("7.9 배치 수정: 응답(BatchView)의 필드");
   T(s, ["필드", "설명"], [
@@ -1651,22 +1678,23 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
     ["enabled, can_enable, can_disable", "켜짐 여부와 지금 켜기, 끄기를 할 수 있는지. 버튼은 이 값으로만 보여 줍니다"],
     ["enable_blocked_reason, disabled_reason, disabled_at", "켤 수 없는 이유, 꺼진 이유와 시각(7.10절)"],
     ["next_run_at, preview_runs", "다음 실행 시각, 앞으로의 실행 시각 미리보기(최대 5개)"],
-    ["revision, config_number", "If-Match에 쓰는 번호, 배치 설정의 번호(run의 config_number로 어떤 설정으로 돌았는지 압니다)"],
-    ["created_at, updated_at, created_by, updated_by", "만들고 고친 시각과 사용자"],
-  ], [4.6, 7.73], { fontSize: 12, mono: [0] });
+    ["revision", "If-Match에 쓰는 번호. 1에서 시작해 수정, 켜기, 끄기마다 1씩 오릅니다"],
+    ["config_number", "실행 설정의 번호. 1에서 시작해 이름 말고 다른 것을 바꿀 때마다 1씩 오릅니다. run의 config_number로 어떤 설정으로 돌았는지 압니다"],
+    ["created_at, updated_at, created_by, updated_by", "만들고 고친 시각과 사용자. created_by_client, updated_by_client는 batch가 본 호출 서비스 이름"],
+  ], [4.6, 7.73], { fontSize: 11.5, mono: [0] });
   bullets(s, [
     "목록(GET /batches)은 limit(1~100, 기본 50), cursor, script_id(그 스크립트를 쓰는 배치만), user_id를 받습니다.",
     "삭제(DELETE /batches/{id})는 Idempotency-Key와 If-Match가 필수이고 204입니다. 진행 중인 run이 있으면 409 BATCH_HAS_ACTIVE_RUNS입니다.",
     "상세 GET의 ETag가 다음 쓰기의 If-Match입니다. 쓰기 응답도 새 ETag를 줍니다.",
-  ], { y: 5.0, h: 1.6, fontSize: 12 });
+  ], { y: 5.3, h: 1.4, fontSize: 11.5 });
 
   s = S("7.10 켜기와 끄기");
   T(s, ["상태 변화", "결과"], [
     ["등록", "꺼진 상태로 만들어집니다"],
     ["enable", "켜집니다. 지금부터 일정을 셉니다"],
     ["disable", "꺼집니다. disabled_reason은 OWNER"],
-    ["소유자가 비활성화됨", "꺼집니다(USER_DEACTIVATED). 수동 실행은 409 OWNER_DEACTIVATED"],
-    ["tenant의 키가 모두 폐기됨", "꺼집니다(TENANT_REVOKED). 수동 실행은 409 TENANT_REVOKED"],
+    ["소유자가 비활성화됨", "켜져 있던 배치만 꺼집니다(USER_DEACTIVATED). 그 배치의 수동 실행은 409 OWNER_DEACTIVATED"],
+    ["tenant의 키가 모두 폐기됨", "꺼져 있던 것까지 모든 배치가 TENANT_REVOKED가 됩니다. 수동 실행은 409 TENANT_REVOKED"],
   ], [2.6, 4.2], { fontSize: 10.5, boldFirst: true });
   T(s, ["enable_blocked_reason", "enable의 응답", "뜻"], [
     ["SCHEDULE_REQUIRED", "409", "일정이 없음"],
@@ -1681,15 +1709,16 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
   ], [3.0, 9.33], { y: 3.6, fontSize: 11.5, mono: [0] });
   bullets(s, [
     "enable과 disable은 본문 없이 보내고 Idempotency-Key와 If-Match가 필수입니다. 이미 켜진 배치를 켜거나 꺼진 배치를 끄면 200이고 아무것도 바뀌지 않습니다.",
-    "켜면 지금부터 일정을 셉니다. 꺼져 있던 동안의 예약은 채우지 않습니다.",
+    "켜면 지금부터 일정을 셉니다. 꺼져 있던 동안의 예약은 채우지 않습니다. 켜면 disabled_reason이 지워집니다.",
+    "소유자 비활성화나 tenant 폐기로 꺼질 때 기다리던(WAITING) run은 SKIPPED가 되고, 이미 executor에 제출된 실행은 끝까지 돕니다.",
     "can_enable이 true여도 그사이 시간이 지나거나 배치가 바뀌면 켜기가 거절될 수 있습니다. 응답의 오류를 그대로 보여 줍니다.",
-    "수동 실행은 꺼진 배치와 일정 없는 배치에서도 됩니다(사용자 비활성화와 tenant 폐기로 꺼진 경우 제외).",
-  ], { y: y2 + 0.15, h: 1.9, fontSize: 11.5 });
+    "수동 실행은 꺼진 배치와 일정 없는 배치에서도 됩니다(disabled_reason이 USER_DEACTIVATED, TENANT_REVOKED인 배치 제외).",
+  ], { y: y2 + 0.12, h: 1.95, fontSize: 11 });
 
   s = S("7.11 실행 (Run)");
   y = T(s, ["경로 (/batches/{id} 아래)", "본문", "성공", "메모"], [
-    ["POST /runs", "없음 또는 {}", "202 RunView", "지금 한 번 실행. Idempotency-Key"],
-    ["GET /runs", "limit, cursor", "200 {items, next_cursor}", "실행 이력"],
+    ["POST /runs", "없음 또는 {}", "202 RunView", "지금 한 번 실행. Idempotency-Key. 다른 본문은 422"],
+    ["GET /runs", "limit, cursor", "200 {items, next_cursor}", "실행 이력(최신순)"],
     ["GET /runs/{run_id}", "", "200 RunDetail", "5초 이상 간격으로 읽습니다. steps[]로 Step별 상태를 줍니다"],
     ["POST /runs/{run_id}/cancel", "없음", "202 RunView", "Idempotency-Key. 끝난 run은 409 NOT_CANCELLABLE"],
   ], [3.2, 2.2, 3.0, 3.93], { fontSize: 11.5, mono: [0] });
@@ -1698,32 +1727,56 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
     "WAITING, QUEUED, RUNNING → CANCELLED      (취소는 이 세 상태에서만)",
     "SKIPPED                                   (정책이 실행하지 않기로 함. 만들어질 때 끝)",
   ].join("\n"), { y: y + 0.2, h: 0.85, fontSize: 10.5 });
+  y = T(s, ["status", "뜻"], [
+    ["WAITING", "접수됨. 동시 실행 자리를 기다림"],
+    ["QUEUED", "자리를 잡음. executor 제출을 기다림"],
+    ["RUNNING", "executor에서 코드 실행 중"],
+    ["COLLECTING", "코드 실행이 끝남. Step 결과를 모으는 중"],
+  ], [2.2, 3.9], { y: y + 1.25, fontSize: 11, mono: [0] });
   bullets(s, [
     "끝 상태는 COMPLETED, FAILED, CANCELLED, SKIPPED입니다. 이 상태에서 조회를 멈춥니다.",
-    "QUEUED와 RUNNING에서 취소하면 202에 cancel_requested: true와 같은 상태가 옵니다. CANCELLED가 될 때까지 다시 읽습니다.",
-    "수동 실행이 동시 실행 한도에 걸리면 409이고 본문은 {\"error\": {\"code\": \"CONFLICT\", ..., \"context\": RunView}} 모양입니다. context의 status는 SKIPPED, skip_reason은 SKIPPED_CAPACITY입니다. 앞 run이 끝난 뒤 다시 실행합니다.",
-    "배치의 소유자가 비활성화되었거나 tenant가 폐기되었으면 수동 실행은 409 OWNER_DEACTIVATED, TENANT_REVOKED입니다.",
-  ], { y: y + 1.2, h: 2.3, fontSize: 12 });
+    "executor 실행이 SUCCEEDED면 COMPLETED, CANCELLED면 CANCELLED, 그 밖에는 FAILED가 됩니다.",
+    "WAITING에서 취소하면 바로 CANCELLED입니다. QUEUED와 RUNNING에서는 202에 cancel_requested: true와 같은 상태가 오고, CANCELLED가 될 때까지 다시 읽습니다.",
+  ], { x: MX + 6.4, y: y - 1.55, w: 5.93, h: 1.9, fontSize: 11 });
+
+  s = S("7.11 실행: 수동 실행의 응답");
+  lead(s, "POST /batches/{id}/runs는 배치의 overlap 정책에 따라 결과가 달라집니다. 202여도 실행되지 않은 경우가 있으므로 응답의 status를 확인합니다.", Y0, 0.5);
+  y = T(s, ["상황", "응답", "run"], [
+    ["진행 중인 run이 없거나 동시 실행 자리가 있음", "202", "QUEUED. 곧 executor에 제출됩니다"],
+    ["overlap이 QUEUE, PARALLEL이고 자리가 없음", "202", "WAITING. 앞 run이 끝나면 차례대로 실행됩니다"],
+    ["overlap이 SKIP이고 진행 중인 run이 있음", "202", "SKIPPED, skip_reason OVERLAP. 실행되지 않습니다"],
+    ["overlap이 REPLACE", "202", "진행 중이던 run이 취소되고 새 run이 그 뒤에 시작됩니다"],
+    ["기다리는 run이 max_queued개", "409 CONFLICT", "SKIPPED, skip_reason SKIPPED_CAPACITY. 오류의 context에 RunView가 들어 있습니다"],
+    ["disabled_reason이 USER_DEACTIVATED, TENANT_REVOKED", "409 OWNER_DEACTIVATED, TENANT_REVOKED", "만들어지지 않습니다"],
+    ["batch에 executor 설정이 없음", "503 EXECUTOR_NOT_CONFIGURED", "만들어지지 않습니다"],
+  ], [4.6, 3.4, 4.33], { y: 1.9, fontSize: 11, mono: [1] });
+  bullets(s, [
+    "409 CONFLICT의 본문은 {\"error\": {\"code\": \"CONFLICT\", ..., \"context\": RunView}} 모양입니다. 앞 run이 끝난 뒤 새 Idempotency-Key로 다시 실행합니다.",
+    "같은 Idempotency-Key로 다시 보내면 처음 응답(같은 run)이 그대로 옵니다. 한 번 더 돌리려면 새 키를 씁니다.",
+    "수동 실행의 trigger는 MANUAL이고 scheduled_for는 null입니다. 예약 실행은 SCHEDULED이고 scheduled_for에 예약 시각이 들어갑니다.",
+  ], { y: y + 0.15, h: 1.5, fontSize: 11.5 });
 
   s = S("7.11 실행: 응답 필드와 실패 유형");
   y = T(s, ["RunView 필드", "설명"], [
     ["id, batch_id, user_id", "run ID, 배치, 소유자"],
-    ["status, skip_reason", "7.11절의 상태. SKIPPED일 때 건너뛴 이유"],
+    ["status, skip_reason", "상태. SKIPPED일 때 이유: OVERLAP, SKIPPED_CAPACITY, OWNER_DEACTIVATED, TENANT_REVOKED"],
     ["trigger, scheduled_for", "MANUAL 또는 SCHEDULED, 예약 실행이면 예약 시각"],
-    ["cancel_requested, cancel_source, cancel_reason", "취소 요청 여부와 누가, 왜 취소했는지"],
-    ["execution_id, operation_id, execution_status", "이 run의 executor 실행과 그 상태"],
-    ["failure_type, last_error", "FAILED일 때의 실패 유형과 마지막 오류 메시지"],
-    ["notebook_status, result.notebook_artifact_id", "결과 노트북의 준비 상태(run이 끝난 뒤에만 봅니다), 결과 노트북의 결과물 ID"],
-    ["config_number, script_version_id, runtime", "이 run이 쓴 배치 설정 번호, 스크립트 버전, 런타임"],
+    ["cancel_requested, cancel_source, cancel_reason", "취소 요청 여부, 누가(USER: 소유자, POLICY: overlap REPLACE), 사유"],
+    ["execution_id, operation_id, execution_status", "이 run의 executor 실행과 마지막으로 본 상태(observed_version, observed_at)"],
+    ["failure_type, last_error, retry_info", "FAILED일 때의 실패 유형, 마지막 오류, executor의 retry 정보"],
+    ["notebook_status, result.notebook_artifact_id", "결과 노트북의 준비 상태, 결과 노트북의 결과물 ID(AVAILABLE일 때만)"],
+    ["config_number, script_id, script_version_id, runtime", "이 run이 쓴 배치 설정 번호, 스크립트와 버전, 런타임"],
+    ["snapshot", "접수할 때의 일정, 정책, 스크립트 해시, tenant, 프로젝트"],
+    ["artifacts, attempts", "끝난 뒤 executor가 준 결과물과 시도 요약"],
     ["submitted_at, started_at, finished_at, completed_at", "제출, 시작, 실행 종료, run 종료 시각"],
-    ["steps[] (RunDetail만)", "sequence, original_index(노트북의 셀 번호), step_id, status"],
-  ], [5.0, 7.33], { fontSize: 11, mono: [0] });
-  y = sub(s, "failure_type (status가 FAILED일 때만)", y + 0.2);
+    ["steps[] (RunDetail만)", "sequence, original_index(노트북의 셀 번호), source_sha256, step_id, status, result_ref"],
+  ], [5.0, 7.33], { fontSize: 10.5, mono: [0] });
+  y = sub(s, "failure_type (status가 FAILED일 때만)", y + 0.12);
   T(s, ["값", "뜻"], [
     ["executor의 state.reason.code", "실패한 실행의 이유가 그대로 옵니다. 예: TOOL_ERROR(코드 오류), STEP_TIMEOUT. 목록은 6.6절"],
-    ["SUBMIT_REJECTED", "executor가 제출을 거절했습니다"],
-    ["ABANDONED", "executor와 24시간 동안 통신하지 못했습니다"],
-  ], [3.6, 8.73], { y, fontSize: 11, mono: [0] });
+    ["SUBMIT_REJECTED", "executor가 제출을 거절했습니다. 같은 내용으로는 다시 해도 안 됩니다"],
+    ["ABANDONED", "executor 호출이 계속 실패해 포기했습니다. 기본 24시간 뒤입니다"],
+  ], [3.6, 8.73], { y, fontSize: 10.5, mono: [0] });
 
   s = S("7.12 결과 받기");
   lead(s, "batch는 실행 결과 파일을 주지 않습니다. run이 COMPLETED가 되면 run의 ID로 executor 경로에서 결과를 받습니다. 같은 키와 같은 X-User-Id로 호출합니다.", Y0, 0.75);
@@ -1806,7 +1859,7 @@ section2("7. batch (배치)", ["7.1 특성과 개념", "7.2 기본 흐름", "7.3
     ["409", "IDEMPOTENCY_CONFLICT", "같은 키에 다른 본문", "새 키로"],
     ["409", "REVISION_CONFLICT", "If-Match가 현재 revision과 다름(details[0].context에 expected, current)", "GET 뒤 새 ETag와 새 키로"],
     ["409", "SCRIPT_IN_USE, SCRIPT_HAS_ACTIVE_RUNS, BATCH_HAS_ACTIVE_RUNS, SCHEDULE_REQUIRED, NOT_CANCELLABLE, OWNER_DEACTIVATED, TENANT_REVOKED", "지금 상태에서 할 수 없음", "상태를 바꾼 뒤"],
-    ["409", "CONFLICT (context에 RunView)", "수동 실행이 동시 실행 한도에 걸림", "앞 run이 끝난 뒤"],
+    ["409", "CONFLICT (context에 RunView)", "수동 실행이 대기 한도(max_queued)에 걸림", "앞 run이 끝난 뒤"],
   ], [1.0, 5.4, 3.9, 2.03], { y: 1.75, fontSize: 11.5, mono: [1] });
 
   s = S("7.15 오류 코드 (2/2)");
@@ -1992,7 +2045,8 @@ section2("9. 문제 해결", ["9.1 오류 코드", "9.2 자주 겪는 상황", "
     ["409 EXECUTION_VERSION_CONFLICT", "expected_version이 지금 버전과 다릅니다. GET /executions/{id}로 상태를 다시 읽고 판단합니다"],
     ["실행이 QUEUED에서 오래 머묾", "state.reason.code를 봅니다. CAPACITY_FULL이면 런타임이 가득 찼고, ADMISSION_DRAINING이면 점검 중입니다(6.6절)"],
     ["배치를 켤 수 없음", "배치의 can_enable과 enable_blocked_reason을 봅니다(7.10절). 일정이 없거나 남은 실행 시각이 없는 경우가 많습니다"],
-    ["수동 실행이 409 CONFLICT", "동시 실행 한도에 걸렸습니다. error.context.skip_reason이 SKIPPED_CAPACITY입니다. 앞 run이 끝난 뒤 다시 실행합니다"],
+    ["수동 실행이 409 CONFLICT", "기다리는 run이 대기 한도(max_queued)만큼 찼습니다. error.context.skip_reason이 SKIPPED_CAPACITY입니다. 앞 run이 끝난 뒤 다시 실행합니다"],
+    ["수동 실행이 202인데 돌지 않음", "응답의 status가 SKIPPED이고 skip_reason이 OVERLAP이면 overlap 정책이 SKIP인데 앞 run이 아직 돌고 있는 것입니다(7.11절)"],
     ["배치가 일정에 실행되지 않음", "배치가 켜져 있는지, 시작과 종료 시각 안인지 확인합니다. GET /batches/{id}/skipped-windows에서 사유를 봅니다(7.8절)"],
     ["Location을 따라가면 404", "Location은 executor, batch 기준 경로입니다. 앞의 /api/v1/ 을 /api/v1/executor/ 또는 /api/v1/batch/ 로 바꿉니다"],
     ["502 또는 504", "executor나 batch가 답하지 않았습니다. 잠시 뒤 같은 멱등키와 같은 본문으로 다시 보냅니다. 조회는 그대로 다시 보냅니다"],
@@ -2321,17 +2375,19 @@ section2("부록 B, C", ["부록 B. 화면과 API 대응", "부록 C. 한도와 
     ["executor 응답 대기", "EXECUTOR_TIMEOUT_SECONDS", "30초"],
     ["batch 응답 대기", "(고정값)", "60초"],
     ["배치 리포트의 노트북 대기", "BATCH_REPORT_COLLECT_TIMEOUT_SECONDS", "1800초(30분)"],
-  ], [4.4, 5.2, 2.73], { fontSize: 11, mono: [1] });
-  yc = sub(s, "executor가 정한 한도", yc + 0.2);
+  ], [4.4, 5.2, 2.73], { fontSize: 10.5, mono: [1] });
+  yc = sub(s, "executor가 정한 한도", yc + 0.12);
   T(s, ["항목", "값", "넘으면"], [
-    ["요청 본문", "30MB", "413 REQUEST_BODY_TOO_LARGE"],
+    ["요청 본문", "30MiB", "413 REQUEST_BODY_TOO_LARGE"],
     ["한 Operation의 Step 수, Execution 전체의 Step 수", "100, 1000", "422 INVALID_EXECUTION_SPEC"],
+    ["Step 하나의 코드(INLINE)", "256KiB", "422 INVALID_EXECUTION_SPEC"],
+    ["상태 조회의 wait_seconds", "0~30초", "422"],
     ["metadata", "키 32개, JSON 4096바이트", "422"],
     ["MULTI 대기 시간(operation_wait_timeout_seconds)", "30초 이상", "422"],
     ["대기열에 머무는 시간, 실행 전체 수명", "24시간, 7일", "FAILED (QUEUE_TIMEOUT, EXECUTION_TIMEOUT)"],
     ["실패한 실행의 커널 보존(재시도용)", "1시간", "그 뒤의 재시도는 처음부터(FROM_START)"],
     ["목록 limit", "실행 1~200, 이벤트 1~500, 결과물 1~1000, 노트북 셀 1~200", "422"],
-  ], [5.0, 3.6, 3.73], { y: yc, fontSize: 11, mono: [2] });
+  ], [5.0, 3.6, 3.73], { y: yc, fontSize: 10, mono: [2] });
 
   s = S("부록 C. 한도와 설정값 (3/3): batch");
   lead(s, "executor와 batch의 한도는 각 서비스의 설정으로 바뀔 수 있습니다. 오류 응답의 details[].context에 들어 있는 한도와 실제 값을 따릅니다.", Y0, 0.5);
@@ -2341,13 +2397,15 @@ section2("부록 B, C", ["부록 B. 화면과 API 대응", "부록 C. 한도와 
     ["비어 있지 않은 코드 셀 수", "100", "422 TOO_MANY_CELLS"],
     ["코드 셀 하나의 크기", "1MiB", "422 CELL_TOO_LARGE"],
     ["Idempotency-Key 보관", "7일", ""],
+    ["배치와 스크립트 이름, Cron 식", "1~255자, 128자 이하", "422"],
     ["간격 일정(INTERVAL)", "60~31536000초", "422"],
     ["정책: max_queued, max_concurrent", "1~10000(기본 100), 1~100", "422 INVALID_POLICY"],
     ["정책: grace_seconds, max_runs, max_age_seconds", "1~86400(기본 300), 1~1000(기본 10), 60~31536000(기본 86400)", "422 INVALID_POLICY"],
     ["목록 limit", "1~100, 기본 50", "422"],
     ["실행 시각 미리보기(preview_runs)", "최대 5개", ""],
-    ["executor와 통신하지 못한 run", "24시간 뒤 FAILED (ABANDONED)", ""],
-  ], [5.0, 4.2, 3.13], { y: 1.85, fontSize: 11.5, mono: [2] });
+    ["예약 접수 실패", "300초 간격으로 3번 재시도", "그 예약을 건너뜀 (SCHEDULER_ERROR)"],
+    ["executor 호출이 계속 실패하는 run", "24시간 뒤 FAILED (ABANDONED)", ""],
+  ], [5.0, 4.2, 3.13], { y: 1.85, fontSize: 11, mono: [2] });
 }
 
 
