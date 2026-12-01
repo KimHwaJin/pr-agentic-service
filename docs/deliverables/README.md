@@ -10,7 +10,7 @@
 | 4 | 논리 ERD | `04-erd-logical.md`, `04-erd-logical.pptx` | `diagrams/04-erd-logical.drawio` |
 | 5 | 물리 ERD | `05-erd-physical.md`, `05-erd-physical.pptx` | `diagrams/05-erd-physical.drawio` |
 | 6 | Table 정의서 (RDB, Vector 저장소) | `06-table-definition.xlsx`, `06-table-definition.md`, `06-table-definition.pptx` | |
-| 7 | 사용자 메뉴얼 | `07-user-manual.pptx` (PPT, API 위주, 부록에 화면별 기능). 화면 사용법 원문은 `07-user-manual.md` | `diagrams/07-user-flow.drawio` |
+| 7 | 사용자 메뉴얼 | `07-user-manual.pptx` (PPT. API, API 키와 권한, executor와 batch 호출, 관리자 기능, 부록에 화면별 기능). 화면 사용법 원문은 `07-user-manual.md` | `diagrams/07-user-flow.drawio` |
 | 8 | 운영자 메뉴얼 | `08-operator-manual.pptx` (공식 양식, PPT). 상세 원문은 `08-operator-manual.md` | `diagrams/08-ops-flow.drawio`, `diagrams/09-ops-sw-interface.drawio` |
 
 - `diagrams/export/`는 그림의 PNG, SVG 미리보기입니다. 문서 본문은 이 PNG를 참조합니다.
