@@ -254,6 +254,121 @@ def test_admin_reads_a_users_batches_as_that_user(monkeypatch):
     assert client.get("/api/v1/admin/users/nobody/batches").status_code == 404
 
 
+def _tenant_read(monkeypatch, url: str, role: str = "admin", key=False):
+    """An SSO login's GET of ``url``; what went to pr-batch."""
+    import httpx
+
+    from api_service import deps, errors
+
+    sent: list[httpx.Request] = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json={"items": [], "next_cursor": None})
+
+    async def login():
+        return SimpleNamespace(id="adm", role=role)
+
+    app = FastAPI()
+    app.include_router(batch.router)
+    errors.install(app)
+    app.state.services = SimpleNamespace(
+        settings=Settings(batch_api_key="bat_ours", executor_tenant_id="ours")
+    )
+    app.dependency_overrides[deps.sso_user] = login
+    if key:
+
+        @app.middleware("http")
+        async def keyed(request: Request, call_next):
+            request.state.api_client = Caller("c-1", "agent", "partner")
+            return await call_next(request)
+
+    upstream = httpx.AsyncClient(
+        base_url="http://batch", transport=httpx.MockTransport(handler)
+    )
+    monkeypatch.setattr(batch, "_client", lambda services: upstream)
+    return TestClient(app).get(url), sent
+
+
+def test_admin_reads_another_tenants_batches(monkeypatch):
+    got, sent = _tenant_read(
+        monkeypatch,
+        "/api/v1/admin/batch/batches?tenant_id=partner&user_id=E100&limit=5",
+    )
+    assert got.status_code == 200
+    headers = sent[0].headers
+    assert headers["x-api-key"] == "bat_ours"
+    assert headers["x-tenant-id"] == "partner"
+    assert "x-user-id" not in headers  # the whole tenant
+    assert sent[0].url.path == "/api/v1/batches"
+    assert dict(sent[0].url.params) == {"limit": "5", "user_id": "e100"}
+
+
+def test_admin_read_without_a_tenant_is_ours(monkeypatch):
+    got, sent = _tenant_read(
+        monkeypatch, f"/api/v1/admin/batch/batches/{ID}/runs?limit=50"
+    )
+    assert got.status_code == 200
+    assert sent[0].headers["x-tenant-id"] == "ours"
+    assert "x-user-id" not in sent[0].headers
+    assert sent[0].url.path == f"/api/v1/batches/{ID}/runs"
+    assert dict(sent[0].url.params) == {"limit": "50"}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "batches",
+        f"batches/{ID}",
+        f"batches/{ID}/runs/{ID}",
+        f"batches/{ID}/skipped-windows",
+        "scripts",
+        f"scripts/{ID}/versions/{ID}/content",
+    ],
+)
+def test_admin_read_covers_the_gateways_reads(monkeypatch, path):
+    got, sent = _tenant_read(monkeypatch, f"/api/v1/admin/batch/{path}")
+    assert got.status_code == 200 and sent[0].method == "GET"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["runtimes", "batches:disable-by-owner", "batches/not-a-uuid", "x"],
+)
+def test_admin_read_of_anything_else_is_404(monkeypatch, path):
+    got, sent = _tenant_read(monkeypatch, f"/api/v1/admin/batch/{path}")
+    assert got.status_code == 404 and not sent
+
+
+def test_admin_read_is_a_get_only(monkeypatch):
+    _tenant_read(monkeypatch, "/api/v1/admin/batch/batches")
+    methods = {
+        method
+        for route in batch.router.routes
+        if route.path.startswith("/api/v1/admin/batch/")
+        for method in route.methods
+    }
+    assert methods == {"GET"}
+
+
+def test_tenant_read_is_for_administrators_sso_logins(monkeypatch):
+    url = "/api/v1/admin/batch/batches?tenant_id=partner"
+    got, sent = _tenant_read(monkeypatch, url, role="user")
+    assert got.status_code == 403 and not sent
+    got, sent = _tenant_read(monkeypatch, url, key=True)
+    assert got.status_code == 403 and not sent
+
+
+@pytest.mark.parametrize(
+    "query", ["tenant_id=Bad%20Tenant", "tenant_id=dlq", "user_id=a%20b"]
+)
+def test_admin_read_refuses_malformed_scope(monkeypatch, query):
+    got, sent = _tenant_read(
+        monkeypatch, f"/api/v1/admin/batch/batches?{query}"
+    )
+    assert got.status_code == 422 and not sent
+
+
 def _gateway_call(monkeypatch, kind: str, method: str, url: str):
     import httpx
 

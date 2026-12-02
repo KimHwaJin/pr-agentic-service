@@ -197,7 +197,7 @@ docker compose up -d --build            # shared-infra(postgres, redis)와 execu
 | `workflows.py` | `/workflows`, `/workflows/validate`, `/workflows/search`, `/workflows/{id}/promote`, `/workflows/{id}/reindex` | 워크플로우 등록, 검증, 검색, 승격, 재색인 |
 | `catalog.py` | `/catalog/skills`, `/catalog/tools` | skill과 tool 목록 |
 | `executor.py` | `/executor/...` | executor 게이트웨이(실행, 결과, Artifact 중계) |
-| `batch.py` | `/batch/...`, `/admin/users/{id}/batches` | pr-batch 게이트웨이(배치 중계) |
+| `batch.py` | `/batch/...`, `/admin/users/{id}/batches`, `/admin/batch/...` | pr-batch 게이트웨이(배치 중계), 관리자의 tenant 전체 배치 읽기 |
 | `batch_reports.py` | `/batch-reports`, `/batch-reports/{id}/stream` | 배치 리포트 목록, 상세, 진행 스트림 |
 | `artifacts.py` | `/artifacts/{id}`, `/artifacts/{id}/content`, `/view/artifacts/{id}` (접두어 없음) | 결과물 조회와 보기 화면 |
 

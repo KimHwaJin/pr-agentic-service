@@ -617,6 +617,7 @@
         <button class="systab on" data-bt="batches" onclick="batchTab('batches')">배치</button>
         <button class="systab" data-bt="scripts" onclick="batchTab('scripts')">스크립트</button>
         <button class="systab" data-bt="reports" onclick="batchTab('reports')">리포트</button>
+        <button class="systab" data-bt="all" id="btAll" style="display:none" title="관리자: tenant를 골라 모든 사용자의 배치를 봅니다 (읽기 전용)" onclick="batchTab('all')">전체 배치 · 관리자</button>
       </div>
       <div id="batchBody"></div>
     </div>
@@ -1717,12 +1718,12 @@ const BT = { tab: 'batches', batches: [], scripts: [], runtimes: [] };
 const idemKey = () => ({ 'Idempotency-Key': crypto.randomUUID() });
 const REPORT_STATE = { QUEUED: '대기', COLLECTING: '노트북 준비 대기', GENERATING: 'Agent 작성 중', MATERIALIZING: '저장 중', SUCCEEDED: '완료', FAILED: '실패' };
 const reportBadge = st => `<span class="badge ${st === 'SUCCEEDED' ? 'ok' : st === 'FAILED' ? 'bad' : ''}">${esc(REPORT_STATE[st] || st)}</span>`;
-function showBatches() { showPage('batchesView', 'navBatches'); batchTab(BT.tab); }
+function showBatches() { showPage('batchesView', 'navBatches'); $('btAll').style.display = S.me.permissions?.all_executions ? '' : 'none'; batchTab(BT.tab); }
 function batchTab(name) {
   BT.tab = name;
   document.querySelectorAll('.systab[data-bt]').forEach(t => t.classList.toggle('on', t.dataset.bt === name));
   $('batchBody').innerHTML = '<div class="muted">불러오는 중…</div>';
-  ({ batches: renderBatches, scripts: renderScripts, reports: renderReports })[name]().catch(() => { $('batchBody').innerHTML = '<div class="muted">불러오지 못했습니다. pr-batch가 떠 있는지 확인하세요.</div>'; });
+  ({ batches: renderBatches, scripts: renderScripts, reports: renderReports, all: renderAllBatches })[name]().catch(() => { $('batchBody').innerHTML = '<div class="muted">불러오지 못했습니다. pr-batch가 떠 있는지 확인하세요.</div>'; });
 }
 function scheduleText(s) {
   if (!s) return '수동 실행만';
@@ -1792,9 +1793,11 @@ function runReason(r) {
 }
 
 /* run history of one batch, in a popup */
-function openRuns(id) {
-  const b = BT.batches.find(x => x.id === id); if (!b) return;
-  const script = BT.scripts.find(x => x.id === b.script_id);
+// admin: opened from 전체 배치 (any user's batch of BT.all.tenant, read only)
+function openRuns(id, admin = false) {
+  const b = (admin ? BT.all.items : BT.batches).find(x => x.id === id); if (!b) return;
+  const script = admin ? BT.all.scripts[b.script_id] : BT.scripts.find(x => x.id === b.script_id);
+  BT.runsOf = { batch: b, admin };
   $('runsTitle').innerHTML = `${esc(b.name)} <span class="muted" style="font-size:13px;font-weight:400">${esc(script ? script.name : '')} v${b.script_version_number} · ${esc(scheduleText(b.schedule))}${b.next_run_at ? ` · 다음 실행 ${fmtTime(b.next_run_at)}` : ''} · tenant <span class="mono">${esc(b.tenant_id || b.tenant || '-')}</span></span>`;
   BT.runsBatch = id;
   $('runsRefresh').onclick = () => runsTab(BT.runsTab);
@@ -1806,20 +1809,24 @@ function runsTab(tab) {
   document.querySelectorAll('.systab[data-rt]').forEach(t => t.classList.toggle('on', t.dataset.rt === tab));
   (tab === 'skipped' ? loadSkipped : loadRuns)(BT.runsBatch);
 }
+// a batch's reads: the gateway (the user's own), or the admin read of the tenant picked in 전체 배치
+const runsApi = (path, query = {}) => BT.runsOf?.admin ? `/admin/batch/${path}?${qs({ ...query, tenant_id: BT.all.tenant })}` : `/batch/${path}?${qs(query)}`;
 /* schedule times that did not become runs (pr-batch skipped-windows) */
 const WINDOW_TEXT = { DISABLED: '배치가 꺼져 있던 동안', DELETED: '배치를 삭제해서', SCHEDULE_REPLACED: '일정을 바꿔서', MISFIRE_SKIP: '제때 돌지 못해 건너뜀 (미실행 정책)', MISFIRE_LATEST: '제때 돌지 못해 마지막 한 번만 실행', MISFIRE_CATCH_UP: '제때 돌지 못해 따라잡기 한도 초과' };
 async function loadSkipped(id) {
   const body = $('runsBody'); body.innerHTML = '<div class="muted">불러오는 중…</div>';
-  const page = await api(`/batch/batches/${id}/skipped-windows?limit=100`);
+  const page = await api(runsApi(`batches/${id}/skipped-windows`, { limit: 100 }));
   body.innerHTML = page.items.length ? `<table class="tbl"><thead><tr><th>사유</th><th>건너뛴 구간</th><th>예약 수</th><th>기록</th></tr></thead><tbody>${page.items.map(w => `
     <tr><td title="${esc(w.reason)}">${esc(WINDOW_TEXT[w.reason] || w.reason)}</td><td>${fmtTime(w.from_at)} ~ ${fmtTime(w.until_at)}</td><td>${w.occurrences}회</td><td>${fmtTime(w.created_at)}</td></tr>`).join('')}</tbody></table>`
     : '<div class="muted">건너뛴 예약 시각이 없습니다. (꺼 두거나, 일정을 바꾸거나, 제때 돌지 못한 예약이 여기에 기록됩니다)</div>';
 }
 async function loadRuns(id) {
   const body = $('runsBody'); body.innerHTML = '<div class="muted">불러오는 중…</div>';
-  const [runs, reports] = await Promise.all([api(`/batch/batches/${id}/runs?limit=50`), api(`/batch-reports?batch_id=${id}&limit=100`)]);
+  // an administrator's read of someone else's batch: no reports (they are their owner's) and no cancel
+  const admin = BT.runsOf?.admin;
+  const [runs, reports] = await Promise.all([api(runsApi(`batches/${id}/runs`, { limit: 50 })), admin ? { items: [] } : api(`/batch-reports?batch_id=${id}&limit=100`)]);
   const byExec = Object.fromEntries(reports.items.map(r => [r.execution_id, r]));
-  const bt = BT.batches.find(x => x.id === id) || {}, runTenant = bt.tenant_id || bt.tenant || '';
+  const bt = BT.runsOf?.batch || {}, runTenant = bt.tenant_id || bt.tenant || '';
   body.innerHTML = runs.items.length ? `<table class="tbl"><thead><tr><th>상태</th><th>실행</th><th>방식</th><th>시작</th><th>종료</th><th>소요</th><th>노트북</th><th>리포트</th><th></th></tr></thead><tbody>${runs.items.map(r => {
     const rep = r.execution_id && byExec[r.execution_id];
     const nb = r.result?.notebook_artifact_id;
@@ -1829,9 +1836,62 @@ async function loadRuns(id) {
     return `<tr${r.execution_id ? ` class="click" title="눌러서 executor 실행 상세 보기" onclick="openExecution('${r.execution_id}', '${esc(runTenant)}')"` : ''}><td onclick="event.stopPropagation()">${badge}</td><td>${short(r.id)}</td>
       <td>${esc(r.trigger)}</td><td>${fmtTime(start) || '<span class="muted">-</span>'}</td><td>${fmtTime(end) || '<span class="muted">-</span>'}</td><td>${dur(start, end)}</td>
       <td onclick="event.stopPropagation()">${nb ? `<a target="_blank" href="${viewUrl(nb, runTenant)}">보기</a>` : '<span class="muted">-</span>'}</td>
-      <td onclick="event.stopPropagation()">${rep ? `<a href="#" onclick="event.preventDefault(); $('runsModal').classList.remove('open'); openReport('${rep.id}')">${reportBadge(rep.state)}</a>` : `<span class="muted">${r.status === 'COMPLETED' ? '대기 중' : '-'}</span>`}</td>
-      <td onclick="event.stopPropagation()">${CANCELLABLE.includes(r.status) && !r.cancel_requested ? `<button class="ghost" style="color:var(--bad)" onclick="cancelBatchRun('${id}', '${r.id}')">취소</button>` : (r.cancel_requested && !['CANCELLED', 'COMPLETED', 'FAILED'].includes(r.status) ? '<span class="muted">취소 중</span>' : '')}</td></tr>`;
+      <td onclick="event.stopPropagation()">${rep ? `<a href="#" onclick="event.preventDefault(); $('runsModal').classList.remove('open'); openReport('${rep.id}')">${reportBadge(rep.state)}</a>` : `<span class="muted">${r.status === 'COMPLETED' && !admin ? '대기 중' : '-'}</span>`}</td>
+      <td onclick="event.stopPropagation()">${!admin && CANCELLABLE.includes(r.status) && !r.cancel_requested ? `<button class="ghost" style="color:var(--bad)" onclick="cancelBatchRun('${id}', '${r.id}')">취소</button>` : (r.cancel_requested && !['CANCELLED', 'COMPLETED', 'FAILED'].includes(r.status) ? '<span class="muted">취소 중</span>' : '')}</td></tr>`;
   }).join('')}</tbody></table>` : '<div class="muted">아직 실행이 없습니다.</div>';
+}
+/* 전체 배치: an administrator reads every user's batches of one tenant (ours, or one we issued keys for). Read only:
+   pr-batch takes writes only in the owner's name. tenant and user go to the server; name and state filter what is loaded. */
+BT.all = { tenant: '', user: '', name: '', state: '', items: [], next: null, scripts: {} };
+const ALL_STATES = [['', '모든 상태'], ['on', '켜짐'], ['off', '꺼짐 (전체)'], ['OWNER', '꺼짐 · 소유자가 끔'], ['USER_DEACTIVATED', '꺼짐 · 사용자 비활성화'], ['TENANT_REVOKED', '꺼짐 · tenant 폐기'], ['never', '꺼짐 · 켠 적 없음']];
+async function renderAllBatches() {
+  const a = BT.all;
+  $('batchBody').innerHTML = `<div class="toolbar">
+      <select id="baTenant" title="tenant" onchange="loadAllBatches()"><option value="">우리 tenant</option></select>
+      <input id="baUser" placeholder="사용자 (사번·ID, 우리 tenant는 이름도)" style="width:230px" value="${esc(a.user)}" onkeydown="if (event.key === 'Enter') loadAllBatches()">
+      <input id="baName" placeholder="배치 이름" style="width:170px" value="${esc(a.name)}" oninput="drawAllBatches()">
+      <select id="baState" onchange="drawAllBatches()">${ALL_STATES.map(([v, t]) => `<option value="${v}" ${v === a.state ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <button class="btn" onclick="loadAllBatches()">조회</button>
+      <button class="ghost" title="실행 이력 화면에서 이 tenant(와 사용자)의 배치 실행을 상태별로 봅니다" onclick="openBatchExecutions()">배치 실행 이력 →</button>
+      <span class="muted" id="baCount" style="font-size:12.5px"></span></div>
+    <div id="baRows"><div class="muted">불러오는 중…</div></div><div style="text-align:center;margin:12px" id="baMore"></div>`;
+  await loadTenants('baTenant');
+  $('baTenant').value = a.tenant; if ($('baTenant').value !== a.tenant) a.tenant = $('baTenant').value = '';
+  await loadAllBatches();
+}
+async function loadAllBatches(more = false) {
+  const a = BT.all, tenant = $('baTenant').value, text = $('baUser').value.trim();
+  // another tenant's users are not ours to look up: its ids go as typed
+  let user; try { user = tenant ? text.toLowerCase() : await userFilter(text); } catch { return; }  // userFilter said why
+  if (!more) { $('baRows').innerHTML = '<div class="muted">불러오는 중…</div>'; $('baMore').innerHTML = ''; }
+  const page = await api(`/admin/batch/batches?${qs({ tenant_id: tenant, user_id: user, limit: 100, cursor: more ? a.next : '' })}`);
+  if (!more || tenant !== a.tenant) a.scripts = Object.fromEntries(((await api(`/admin/batch/scripts?${qs({ tenant_id: tenant, limit: 100 })}`).catch(() => ({ items: [] }))).items || []).map(x => [x.id, x]));
+  Object.assign(a, { tenant, user: text, items: more ? a.items.concat(page.items) : page.items, next: page.next_cursor });
+  if (!tenant) await ensureUsers(a.items.map(b => b.user_id));
+  drawAllBatches();
+}
+function drawAllBatches() {
+  const a = BT.all; if (!$('baRows')) return;
+  a.name = $('baName').value; a.state = $('baState').value;
+  const word = a.name.trim().toLowerCase();
+  const stateOk = b => !a.state || (a.state === 'on' ? b.enabled : !b.enabled && (a.state === 'off' || (a.state === 'never' ? !b.disabled_reason : b.disabled_reason === a.state)));
+  const rows = a.items.filter(b => stateOk(b) && (!word || String(b.name).toLowerCase().includes(word)));
+  const query = `?tenant_id=${encodeURIComponent(a.tenant)}`;
+  $('baCount').textContent = `${rows.length}건${rows.length !== a.items.length ? ` (불러온 ${a.items.length}건 중)` : ''}${a.next ? ' · 더 있음' : ''}`;
+  $('baRows').innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>이름</th><th>사용자</th><th>프로젝트</th><th>스크립트</th><th>일정</th><th>다음 실행</th><th>상태</th><th>꺼진 시각</th><th>ID</th></tr></thead><tbody>${rows.map(b => `
+    <tr class="click" title="눌러서 실행 이력 보기" onclick="openRuns('${esc(b.id)}', true)"><td><b>${esc(b.name)}</b></td>
+      <td>${a.tenant ? `<span class="mono">${esc(b.user_id || '-')}</span>` : userLabel(b.user_id)}</td>
+      <td>${b.project_id ? esc((!a.tenant && projectName(b.project_id)) || b.project_id) : '<span class="muted">-</span>'}</td>
+      <td onclick="event.stopPropagation()">${esc((a.scripts[b.script_id] || {}).name || String(b.script_id).slice(0, 8))} <a target="_blank" title="노트북 전체 보기" href="/view/batch-scripts/${esc(b.script_id)}/versions/${esc(b.script_version_id)}${query}">v${b.script_version_number}</a></td>
+      <td>${esc(scheduleText(b.schedule))}</td><td>${b.next_run_at ? fmtTime(b.next_run_at) : '<span class="muted">-</span>'}</td>
+      <td>${batchState(b)}</td><td>${b.disabled_at && !b.enabled ? fmtTime(b.disabled_at) : '<span class="muted">-</span>'}</td><td>${short(b.id)}</td></tr>`).join('')}</tbody></table>`
+    : `<div class="muted">${a.items.length ? '조건에 맞는 배치가 없습니다.' : '이 tenant에 등록된 배치가 없습니다.'}</div>`;
+  $('baMore').innerHTML = a.next ? '<button class="ghost" onclick="loadAllBatches(true)">더 보기</button>' : '';
+}
+// the executions page on this tenant's (and user's) batch runs: its status, project and user filters apply there
+function openBatchExecutions() {
+  showPage('executionsView', 'navExecutions');
+  renderExecutions({ tenant: $('baTenant').value, user: $('baUser').value.trim() });
 }
 // pr-batch cancels waiting, queued and running runs (the executor run too)
 const CANCELLABLE = ['WAITING', 'QUEUED', 'RUNNING'];
@@ -2484,7 +2544,8 @@ async function userFilter(text) {
   S.users[pick.id] = pick;
   return pick.id;
 }
-function renderExecutions() {
+// preset: {tenant, user} when opened from 배치 > 전체 배치 (batch runs of that tenant)
+async function renderExecutions(preset = null) {
   const statuses = ['', 'QUEUED', 'RUNNING', 'WAITING_FOR_OPERATION', 'FINALIZING', 'CANCEL_REQUESTED', 'CANCELLED', 'SUCCEEDED', 'FAILED'];
   $('execScope').textContent = S.me.permissions?.all_executions ? 'executor 실행 (채팅 분석 · 배치) · 관리자: 전체 사용자' : '내 executor 실행 (채팅 분석 · 배치)';
   $('execListBody').innerHTML = `<div class="toolbar">
@@ -2497,19 +2558,20 @@ function renderExecutions() {
       <button class="btn" onclick="loadExecutions()">조회</button></div>
     <table class="tbl"><thead><tr><th>상태</th><th>실행</th><th>사용자</th><th>프로젝트 / 세션</th><th>방식</th><th>단계</th><th>시작</th><th>종료</th><th>소요</th></tr></thead><tbody id="execRows"></tbody></table>
     <div style="text-align:center;margin:12px" id="execMore"></div>`;
-  if (S.me.permissions?.all_executions) loadTenants();
+  if (S.me.permissions?.all_executions) { const listed = loadTenants(); if (preset) await listed; }
+  if (preset && $('fxTenant')) { $('fxTenant').value = preset.tenant; $('fxUser').value = preset.user; $('fxTrigger').value = 'BATCH'; }
   loadExecutions();
 }
 // the other tenants an admin may read: those we issued API keys for (our key at the executor may act for every tenant)
-async function loadTenants() {
+async function loadTenants(select = 'fxTenant') {
   const clients = await api('/admin/api-clients').catch(() => []);
   const tenants = [...new Set(clients.map(c => c.tenant))].sort();
-  $('fxTenant')?.insertAdjacentHTML('beforeend', tenants.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join(''));
+  $(select)?.insertAdjacentHTML('beforeend', tenants.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join(''));
 }
 async function loadExecutions(more = false) {
   // chat runs by default; batch runs too when asked (also under 배치 > 실행 이력)
   const tenant = $('fxTenant')?.value || '';
-  const q = qs({ tenant_id: tenant, trigger_type: $('fxTrigger').value, user_id: await userFilter($('fxUser')?.value || ''), project_id: $('fxProject').value, session_id: $('fxSession').value.trim(), status: $('fxStatus').value, limit: 30, cursor: more ? SYS.cursor : '' });
+  const q = qs({ tenant_id: tenant, trigger_type: $('fxTrigger').value, user_id: tenant ? ($('fxUser')?.value || '').trim().toLowerCase() : await userFilter($('fxUser')?.value || ''), project_id: $('fxProject').value, session_id: $('fxSession').value.trim(), status: $('fxStatus').value, limit: 30, cursor: more ? SYS.cursor : '' });
   const page = await api(`/executor/executions?${q}`);
   SYS.cursor = page.next_cursor;
   await ensureUsers(page.items.map(e => e.context?.user_id));

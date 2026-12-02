@@ -16,6 +16,10 @@ script, the batch made from it and every later read or change must name
 the same tenant, and pr-batch submits a batch's runs there (their events
 come to that tenant's stream). ``X-Project-Id`` is sent on registration
 (``POST /batches``) only: pr-batch keeps it and never changes it.
+
+``/api/v1/admin/batch/{path}`` is an administrator's read of a whole
+tenant (ours, or another one with a ``tenant_id`` query): every user's
+batches, their runs and scripts, never a write.
 """
 
 import re
@@ -23,12 +27,20 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import HTMLResponse, StreamingResponse
 from starlette.datastructures import QueryParams
 
 from api_service.deps import (
     PROJECT_ID,
+    USER_ID,
     AdminDep,
     BatchScopeHeaders,
     IdentityHeaders,
@@ -42,9 +54,9 @@ from api_service.deps import (
     project_for,
 )
 from api_service.errors import STATUS_CODES, detail, error_response
-from api_service.routers.artifacts import render_view
+from api_service.routers.artifacts import admin_read, render_view
 from api_service.schemas.batch import BatchScriptFromNotebook
-from api_service.services.access import owned_artifact
+from api_service.services.access import admin_tenant, owned_artifact
 from core.models import User
 from core.service_headers import Identity, with_key
 from core.services import Services
@@ -88,6 +100,13 @@ def callers(services: Services, request: Request, user_id: str) -> Identity:
     if caller is None:
         return ours(services, user_id)
     return Identity(user_id=user_id, tenant=caller.tenant)
+
+
+def tenant_read(services: Services, tenant: str | None) -> Identity:
+    """An administrator's read of a whole tenant (None: ours): no
+    ``X-User-Id``, so pr-batch shows every user's (our key may name any
+    tenant there, ``allowed_tenants: ["*"]``)."""
+    return Identity(tenant=tenant or services.settings.executor_tenant_id)
 
 
 # pr-batch's own rule for the header (its api/deps.py ``Key``)
@@ -184,8 +203,23 @@ async def batch_script_view(
 
     The page reads the uploaded file through the gateway; pr-batch answers
     only to the script's owner. Cells carry Step N / 건너뜀 marks.
+
+    With a ``tenant_id`` query (empty for ours) an administrator's SSO
+    login reads any user's script of that tenant, through the admin
+    read; the query is ignored for anyone else.
     """
-    headers = batch_headers(services, callers(services, request, user.id))
+    whole_tenant = admin_read(request, user) and (
+        "tenant_id" in request.query_params
+    )
+    if whole_tenant:
+        tenant = admin_tenant(request.query_params["tenant_id"])
+        who = tenant_read(services, tenant)
+        base = "/api/v1/admin/batch"
+        query = f"?tenant_id={tenant}" if tenant else ""
+    else:
+        who = callers(services, request, user.id)
+        base, query = "/api/v1/batch", ""
+    headers = batch_headers(services, who)
     client = _client(services)
     script, version = (
         await client.get(f"/api/v1/scripts/{script_id}", headers=headers),
@@ -203,7 +237,7 @@ async def batch_script_view(
         title=f"{script.json()['name']} · v{detail['version_number']}",
         badge="BATCH SCRIPT",
         content=(
-            f"/api/v1/batch/scripts/{script_id}/versions/{version_id}/content"
+            f"{base}/scripts/{script_id}/versions/{version_id}/content{query}"
         ),
         kind="notebook",
         cells=[
@@ -320,6 +354,75 @@ async def user_batches(
     )
 
 
+# what an administrator reads of a tenant: the gateway's reads of
+# batches, runs and scripts (runtimes are pr-batch's own, not a tenant's)
+ADMIN_READS = [
+    pattern
+    for method, pattern in ROUTES
+    if method == "GET" and pattern.pattern != "runtimes"
+]
+
+
+@router.get("/api/v1/admin/batch/{path:path}")
+async def tenant_batches(
+    path: str,
+    request: Request,
+    services: ServicesDep,
+    admin: AdminDep,
+    tenant_id: Annotated[
+        str | None,
+        Query(
+            description=(
+                "The tenant to read: one whose callers registered batches "
+                "through this gateway. Omitted: this service's own."
+            )
+        ),
+    ] = None,
+    user_id: Annotated[
+        str | None,
+        Query(description="Lists only: that user's (an SSO employee id)."),
+    ] = None,
+):
+    """An administrator's read of every user's batches, runs and scripts
+    in one tenant, as pr-batch has them (SSO login only, read only).
+
+    ``path`` is a GET of the gateway: ``batches``, ``batches/{id}``,
+    ``batches/{id}/runs``, ``batches/{id}/runs/{id}``,
+    ``batches/{id}/skipped-windows``, ``scripts`` and below. pr-batch
+    reads one tenant per call; its other queries (``limit``, ``cursor``,
+    ``script_id``) go on as sent. A batch of another tenant than the one
+    named is 404.
+    """
+    path = path.strip("/")
+    if not any(pattern.fullmatch(path) for pattern in ADMIN_READS):
+        raise HTTPException(404, "Not available through this service.")
+    params = {
+        k: v
+        for k, v in request.query_params.items()
+        if k not in {"tenant_id", "user_id"}
+    }
+    if wanted := (user_id or "").strip().lower():
+        if not USER_ID.fullmatch(wanted):
+            raise HTTPException(422, "user_id is malformed.")
+        params["user_id"] = wanted
+    who = tenant_read(services, admin_tenant(tenant_id))
+    client = _client(services)
+    outgoing = client.build_request(
+        "GET",
+        f"/api/v1/{path}",
+        params=params,
+        headers={
+            **{
+                k: v
+                for k, v in request.headers.items()
+                if k.lower() == "accept"
+            },
+            **batch_headers(services, who),
+        },
+    )
+    return await _relay(client, outgoing)
+
+
 # one route per method: each gets its own OpenAPI operationId
 @router.api_route("/api/v1/batch/{path:path}", methods=["GET"])
 @router.api_route("/api/v1/batch/{path:path}", methods=["POST"])
@@ -362,6 +465,14 @@ async def batch_gateway(
         headers=headers,
         content=body,
     )
+    return await _relay(client, outgoing)
+
+
+async def _relay(
+    client: httpx.AsyncClient, outgoing: httpx.Request
+) -> Response:
+    """pr-batch's answer to ``outgoing``, streamed; its errors in our
+    shape."""
     try:
         # streamed: script contents and run lists can be large
         result = await client.send(outgoing, stream=True)
