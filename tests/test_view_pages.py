@@ -70,13 +70,20 @@ class _PrBatch:
         return httpx.Response(self.status, json=body)
 
 
-def _view(monkeypatch, client):
+def _view(monkeypatch, client, role="user", query=None):
     monkeypatch.setattr(batch, "_client", lambda services: client)
     services = SimpleNamespace(settings=Settings(batch_api_key="bat_test_k"))
-    user = SimpleNamespace(id=USER)
+    user = SimpleNamespace(id=USER, role=role)
+    request = SimpleNamespace(
+        state=SimpleNamespace(), query_params=query or {}
+    )
     return asyncio.run(
         batch.batch_script_view(
-            SCRIPT, VERSION, cast(Any, services), cast(Any, user)
+            SCRIPT,
+            VERSION,
+            cast(Any, request),
+            cast(Any, services),
+            cast(Any, user),
         )
     )
 
@@ -98,6 +105,42 @@ def test_batch_script_page_reads_through_the_gateway(monkeypatch):
             "X-User-Id": USER,
             "X-Tenant-Id": "dtest-agent-service",
         }
+        for _, headers in client.calls
+    )
+
+
+def test_admin_opens_a_script_of_another_tenant(monkeypatch):
+    client = _PrBatch()
+    html = _view(monkeypatch, client, "admin", {"tenant_id": "partner"})
+    content = (
+        f"/api/v1/admin/batch/scripts/{SCRIPT}/versions/{VERSION}/content"
+        "?tenant_id=partner"
+    )
+    assert content in html
+    assert all(
+        headers == {"X-Api-Key": "bat_test_k", "X-Tenant-Id": "partner"}
+        for _, headers in client.calls
+    )
+
+
+def test_admin_opens_any_users_script_of_ours(monkeypatch):
+    client = _PrBatch()
+    html = _view(monkeypatch, client, "admin", {"tenant_id": ""})
+    assert f"/api/v1/admin/batch/scripts/{SCRIPT}/versions/" in html
+    assert all(
+        headers
+        == {"X-Api-Key": "bat_test_k", "X-Tenant-Id": "dtest-agent-service"}
+        for _, headers in client.calls
+    )
+
+
+def test_tenant_query_is_ignored_for_other_users(monkeypatch):
+    client = _PrBatch()
+    html = _view(monkeypatch, client, "user", {"tenant_id": "partner"})
+    assert "/api/v1/admin/batch/" not in html
+    assert all(
+        headers["X-User-Id"] == USER
+        and headers["X-Tenant-Id"] == "dtest-agent-service"
         for _, headers in client.calls
     )
 
