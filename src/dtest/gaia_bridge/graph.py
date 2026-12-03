@@ -53,7 +53,9 @@ async def answer(state: BridgeState) -> dict[str, Any]:
         return reply("사용자 정보(user_id)가 없습니다.")
     if not query:
         return reply("질문을 입력해 주세요.")
-    gaia_session_id = state.get("session_id") or state.get("trace_id") or ""
+    # no session id: a conversation of its own (identity.session_for); the
+    # trace id is not one
+    gaia_session_id = state.get("session_id") or ""
     try:
         result = await run_turn(
             services,

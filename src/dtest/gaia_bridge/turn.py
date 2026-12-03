@@ -90,6 +90,16 @@ async def run_turn(
     write: Write,
 ) -> TurnResult:
     user = await identity.user_for(services, employee_id)
+    if user is None:
+        log.warning("gaia_unknown_user user_id=%s", employee_id)
+        return TurnResult(
+            "등록되지 않은 사용자입니다. 분석 서비스에 먼저 로그인해 주세요."
+        )
+    log.info(
+        "gaia_turn user_id=%s continues=%s",
+        user.id,
+        identity.continues(user, gaia_session_id),
+    )
     if not user.is_active:
         return TurnResult("비활성화된 사용자입니다.")
     session_id = await identity.session_for(
