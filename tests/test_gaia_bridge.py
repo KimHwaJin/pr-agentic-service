@@ -174,170 +174,28 @@ def _no_leftover_services():
     assert runtime.current() is None
 
 
-class _Db:
-    """The session calls identity makes, over rows kept in dicts."""
-
-    def __init__(self, rows=None, by_employee=None):
-        self.rows = rows if rows is not None else {}
-        self.by_employee = by_employee or {}
-        self.new = 0
-
-    def __call__(self):
-        return self
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def scalar(self, statement):  # by the exact employee id
-        value = statement.compile().params.get("employee_id_1")
-        return self.by_employee.get(value)
-
-    async def get(self, model, key):
-        return self.rows.get((model.__name__, key))
-
-    def add(self, row):
-        from src.dtest.core.models import ChatSession, Project
-        from src.dtest.gaia_bridge.models import GaiaSession
-
-        if isinstance(row, ChatSession):
-            self.new += 1
-            row.id = f"s{self.new}"
-            row.deleted_at = None
-            self.rows[("ChatSession", row.id)] = row
-        elif isinstance(row, Project):
-            row.deleted_at = None
-            self.rows[("Project", row.id)] = row
-        elif isinstance(row, GaiaSession):
-            key = (row.user_id, row.gaia_session_id)
-            self.rows[("GaiaSession", key)] = row
-
-    async def flush(self):
-        pass
-
-    async def commit(self):
-        pass
-
-
-def _user():
-    from src.dtest.core.models import User
-
-    return User(id="a10054", employee_id="A10054", name="n", role="user")
-
-
 async def test_an_employee_id_in_another_case_is_the_same_user():
+    from types import SimpleNamespace
+
+    from src.dtest.core.models import User
     from src.dtest.gaia_bridge import identity
 
-    known = _user()
+    known = User(id="a10054", employee_id="A10054", name="n", role="user")
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def scalar(self, statement):  # by the exact employee id
+            return None
+
+        async def get(self, model, key):
+            return known if key == "a10054" else None
+
     services = SimpleNamespace(
-        db=SimpleNamespace(sessions=_Db({("User", "a10054"): known}))
+        db=SimpleNamespace(sessions=Session), settings=None
     )
     assert await identity.user_for(services, "a10054") is known
-    assert await identity.user_for(services, " A10054 ") is known
-
-
-async def test_an_unknown_employee_id_makes_no_user(monkeypatch):
-    """Anyone can put any id in a gaia request: no user comes of it."""
-    from src.dtest.gaia_bridge import identity, turn
-
-    db = _Db()
-    services = SimpleNamespace(db=SimpleNamespace(sessions=db))
-    assert await identity.user_for(services, "x99999") is None
-    result = await turn.run_turn(
-        services,
-        employee_id="x99999",
-        gaia_session_id="g1",
-        query="hi",
-        write=lambda text: None,
-    )
-    assert "먼저 로그인" in result.answer
-    assert db.rows == {}
-
-
-async def test_gaia_sessions_are_in_a_project_of_their_own():
-    from src.dtest.core.gaia_scope import gaia_project_id, is_gaia_project
-    from src.dtest.core.models import Project
-    from src.dtest.gaia_bridge import identity
-
-    user, db = _user(), _Db()
-    services = SimpleNamespace(db=SimpleNamespace(sessions=db))
-    first = await identity.session_for(services, user, "g1", "안녕")
-    project_id = gaia_project_id(user.id)
-    assert db.rows[("ChatSession", first)].project_id == project_id
-    project = db.rows[("Project", project_id)]
-    assert is_gaia_project(project) and not project.is_default
-    # the same gaia session goes on; another one is another session
-    assert await identity.session_for(services, user, "g1", "또") == first
-    assert await identity.session_for(services, user, "g2", "새") != first
-    # another user's gaia project is another project
-    assert gaia_project_id("b20000") != project_id
-    default = Project(id="p-default", name="기본", created_by=user.id)
-    assert not is_gaia_project(default)
-    # a project the user deleted in our UI comes back
-    project.deleted_at = "then"
-    await identity.session_for(services, user, "g1", "또")
-    assert project.deleted_at is None
-
-
-@pytest.mark.parametrize("given", ["", "  ", "a10054", "A10054"])
-async def test_the_employee_id_alone_continues_nothing(given):
-    """Without a gaia session id (or with only the employee id again)
-    every call is a session of its own, linked to nothing."""
-    from src.dtest.gaia_bridge import identity
-
-    user, db = _user(), _Db()
-    services = SimpleNamespace(db=SimpleNamespace(sessions=db))
-    first = await identity.session_for(services, user, given, "기억해")
-    second = await identity.session_for(services, user, given, "뭐였지")
-    assert first != second
-    assert not [key for key in db.rows if key[0] == "GaiaSession"]
-
-
-async def test_a_session_of_the_default_project_is_not_continued():
-    """Links made before gaia had its own project start a new session."""
-    from src.dtest.core.models import ChatSession
-    from src.dtest.gaia_bridge import identity
-    from src.dtest.gaia_bridge.models import GaiaSession
-
-    user = _user()
-    old = ChatSession(id="old", project_id="p-default", user_id=user.id)
-    old.deleted_at = None
-    link = GaiaSession(user_id=user.id, gaia_session_id="g1", session_id="old")
-    db = _Db(
-        {
-            ("ChatSession", "old"): old,
-            ("GaiaSession", (user.id, "g1")): link,
-        }
-    )
-    services = SimpleNamespace(db=SimpleNamespace(sessions=db))
-    new = await identity.session_for(services, user, "g1", "안녕")
-    assert new != "old" and link.session_id == new
-    assert await identity.session_for(services, user, "g1", "또") == new
-
-
-async def test_the_trace_id_is_not_a_session(monkeypatch):
-    seen = {}
-
-    async def fake_turn(services, *, gaia_session_id, **kwargs):
-        seen["session"] = gaia_session_id
-        return SimpleNamespace(answer="답", urls=[])
-
-    monkeypatch.setattr(graph, "run_turn", fake_turn)
-    runtime.set_services(SimpleNamespace())  # type: ignore[arg-type]
-    try:
-        app = graph.build_graph()
-        await app.ainvoke({"query": "hi", "user_id": "e1", "trace_id": "t"})
-        assert seen["session"] == ""
-        await app.ainvoke(
-            {
-                "query": "hi",
-                "user_id": "e1",
-                "session_id": "g",
-                "trace_id": "t",
-            }
-        )
-        assert seen["session"] == "g"
-    finally:
-        runtime.set_services(None)

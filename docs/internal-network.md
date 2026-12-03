@@ -33,17 +33,11 @@
 
 ## gaia 채팅에서 쓰기 (workflow)
 
-`src/workflows/dtest/analyst.py`가 gaia workflow `dtest.analyst`입니다(`/analyst/api/completion`, gaia 화면). 파일은 두 줄이고 구현은 전부 `src/dtest/gaia_bridge/`에 있습니다. API와 agent는 이 다리를 모르고, worker는 가이아 프로젝트인지만 봅니다(아래 격리).
+`src/workflows/dtest/analyst.py`가 gaia workflow `dtest.analyst`입니다(`/analyst/api/completion`, gaia 화면). 파일은 두 줄이고 구현은 전부 `src/dtest/gaia_bridge/`에 있습니다. API, agent, worker는 이 다리를 모릅니다.
 
 - gaia 메시지 하나가 우리 채팅의 한 턴입니다. `POST /sessions/{id}/runs`와 같은 `create_run`으로 run을 만들고 worker가 실행하며, 다리는 세션 이벤트를 따라가다 run이 끝나면 답을 돌려줍니다. 답 텍스트는 오는 대로 LangGraph custom stream(`str`)으로 흘려 gaia가 바로 보여 줍니다.
-- 사용자: gaia `user_id`(SSO 사번)로 우리 사용자를 찾습니다. 우리 서비스에 SSO로 로그인한 적이 없는 사번이면 사용자를 만들지 않고 "먼저 로그인해 주세요"로 답합니다(로그 `gaia_unknown_user`).
-- 격리(2026-12-03 보안 조치): gaia가 주는 `user_id`는 우리가 검증할 수 없으므로, gaia로 들어온 대화는 사번만으로는 아무것도 얻지 못하게 막아 둡니다.
-  - 프로젝트: 기본 프로젝트가 아니라 사용자별 "가이아" 프로젝트에 세션을 만듭니다. 프로젝트 id는 사용자 id에서 계산한 고정값이라 컬럼이나 마이그레이션이 없습니다(`core/gaia_scope.py`). 처음 쓸 때 만들고, 우리 화면에서 지웠으면 되살립니다.
-  - 메모리와 지침: 가이아 프로젝트의 run은 프로젝트 메모리와 프로젝트 지침을 읽지 않고, 메모리 저장·삭제 도구도 없습니다(`RunContext.memory`, worker가 정함). 우리 화면에서 그 프로젝트로 대화해도 같습니다.
-  - 세션: gaia `session_id`가 같을 때만 대화가 이어집니다(`gaia_sessions` 테이블, migration 0004). `session_id`가 없거나 사번과 같은 값이면 호출마다 새 세션을 만들고 연결을 남기지 않아 다음 호출에서 찾을 수 없습니다. `trace_id`는 세션으로 쓰지 않습니다. 로그 `gaia_turn`의 `continues`로 이어지는 호출인지 볼 수 있습니다.
-  - 이전에 기본 프로젝트에 만들어진 gaia 세션은 지우지 않지만 gaia에서 다시 이어지지 않습니다(같은 `session_id`가 와도 가이아 프로젝트에 새 세션).
-  - 본인은 SSO로 우리 화면에 들어와 "가이아" 프로젝트에서 그 대화를 볼 수 있습니다.
-  - 남는 것: 남의 사번과 그 사람의 gaia `session_id`를 둘 다 아는 호출은 그 대화를 잇습니다. 남의 사번으로 부른 실행은 그 사번 이름으로 기록됩니다. 둘 다 gaia가 사용자 증명(SSO 토큰이나 서명한 값)을 넘겨 줘야 풀립니다.
+- 사용자: gaia `user_id`(SSO 사번)로 우리 사용자를 찾고, 처음이면 SSO 첫 로그인처럼 만들어 기본 프로젝트를 줍니다.
+- 세션: gaia `session_id`마다 기본 프로젝트에 우리 세션 하나(`gaia_sessions` 테이블, migration 0004). 같은 대화가 우리 화면에도 보입니다. 우리 화면에서 지운 세션이면 새로 만듭니다.
 - 확인 질문(gaia HITL은 쓰지 않음): 계획 승인은 첫 후보로 자동 승인(필수 입력값이 비면 그 값을 물음), 코드 승인은 승인, 메모리 변경과 워크플로우 저장 제안은 거절합니다. Agent의 질문은 그 질문을 답으로 보내 턴을 끝내고, 다음 gaia 메시지가 그 질문의 답이 됩니다(우리 채팅에서 질문 중에 입력한 글과 같음).
 - 결과물: 리포트, 노트북 같은 artifact는 `urls`(`{"name", "url"}`)로 보냅니다. `docs`는 비어 있고 gaia가 주는 모델 이름과 세션 system prompt는 쓰지 않습니다.
 - gaia 연결이 끊겨도 run은 worker에서 끝까지 돕니다. 같은 세션에 다음 메시지가 오면, 아직 돌고 있는 run이 있을 때 그 run을 이어서 따라갑니다.

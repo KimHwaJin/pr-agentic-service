@@ -24,7 +24,6 @@ from src.dtest.core.db import affected, get_row, utcnow
 from src.dtest.core.events import runs_wake_channel
 from src.dtest.core.executor.cancels import cancel_execution
 from src.dtest.core.failures import user_message
-from src.dtest.core.gaia_scope import is_gaia_project
 from src.dtest.core.models import (
     ChatSession,
     CodeSource,
@@ -277,9 +276,6 @@ class RunScheduler:
             or project.code_level
             or self.settings.default_code_level
         )
-        # a gaia conversation: who is asking is not proven, so nothing the
-        # user wrote for the project goes to the model
-        sealed = is_gaia_project(project)
         model = run.model
         if self.settings.model(model) is None:
             # taken out of MODELS while this run waited: finish it with the
@@ -299,10 +295,9 @@ class RunScheduler:
             user_id=run.user_id,
             model=model,
             code_level=level,
-            project_prompt="" if sealed else project.system_prompt,
+            project_prompt=project.system_prompt,
             user_text=run.input["text"],
             user_content=run.input.get("content"),
-            memory=not sealed,
         )
 
     async def _emit(self, run: Run, type: str, data: dict[str, Any]) -> None:

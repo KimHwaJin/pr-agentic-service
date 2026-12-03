@@ -27,9 +27,6 @@ class RunContext:
     # LangChain content blocks when the turn has images (image blocks carry
     # our image id in file_id); None for a plain text turn
     user_content: list[dict[str, Any]] | None = None
-    # False in a user's gaia project (core.gaia_scope): project memory is
-    # neither read nor written there
-    memory: bool = True
     cache: dict[str, Any] = field(default_factory=dict)
 
     async def emit(

@@ -38,7 +38,7 @@ class _Request:
         return changes
 
 
-def _call(agent, monkeypatch, memory=True):
+def _call(agent, monkeypatch):
     async def same(messages, ctx):
         return messages
 
@@ -47,7 +47,6 @@ def _call(agent, monkeypatch, memory=True):
     ctx = SimpleNamespace(
         code_level=3,
         project_prompt="",
-        memory=memory,
         cache={},
         services=SimpleNamespace(
             skills=lambda root: _Index(INDEXES[root]),
@@ -91,32 +90,6 @@ def test_main_lists_knowledge_only(monkeypatch):
     assert "product_glossary" in system and "eda_analysis" not in system
     names = {t.name for t in sent["tools"]}
     assert "read_knowledge" in names and "read_skill" not in names
-
-
-def test_a_run_without_memory_has_no_memory_tools(monkeypatch):
-    """A gaia project's run (core.gaia_scope) cannot save or delete it."""
-    names = {t.name for t in _call("main", monkeypatch)["tools"]}
-    assert {"save_memory", "delete_memory"} <= names
-    sealed = _call("main", monkeypatch, memory=False)
-    names = {t.name for t in sealed["tools"]}
-    assert not names & {"save_memory", "delete_memory"}
-    assert "read_knowledge" in names
-
-
-def test_a_run_without_memory_does_not_read_it():
-    class Memory:
-        async def contents(self, project_id):
-            raise AssertionError("memory read")
-
-    ctx = SimpleNamespace(
-        memory=False,
-        project_id="p1",
-        cache={},
-        services=SimpleNamespace(memory=Memory()),
-    )
-    runtime = SimpleNamespace(context=ctx)
-    asyncio.run(PersonaMiddleware().abefore_agent({}, runtime))
-    assert ctx.cache["memory"] == ""
 
 
 def test_knowledge_read_by_main_stays_visible_to_the_analyst():

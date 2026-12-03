@@ -1,101 +1,64 @@
 """gaia caller -> our user and chat session.
 
-gaia sends an employee id (the one SSO gives) and its own session id, and
-we cannot check either. So a gaia conversation is sealed:
-
-- only a user who has logged in to this service is answered (no user is
-  made from an id in a request);
-- its sessions are in the user's gaia project (core.gaia_scope), where no
-  memory and no project instructions are read, apart from every project
-  the user works in on our own screens;
-- a session is continued only by a call that sends the same gaia session
-  id. A call without one gets a session of its own, never found again, so
-  the employee id alone reaches nothing said before.
+gaia sends the employee id (the same one SSO gives) and its own session
+id. A first-time employee gets a user with a default project, as a first
+SSO login does; each gaia session gets one of our sessions in that
+project, so the conversation also shows in our own UI.
 """
 
 from sqlalchemy import select
 
-from src.dtest.core.gaia_scope import NAME, gaia_project_id
+from src.dtest.api_service.auth.sdk import Employee
+from src.dtest.api_service.users import bind_employee
 from src.dtest.core.models import ChatSession, Project, ProjectMember, User
 from src.dtest.core.services import Services
 from src.dtest.gaia_bridge.models import GaiaSession
 
 
-async def user_for(services: Services, employee_id: str) -> User | None:
-    """Our user of a gaia employee id; None before their first SSO login.
+async def user_for(services: Services, employee_id: str) -> User:
+    """Our user of a gaia employee id, created on first use.
 
     The same person whatever case gaia and SSO spell the id in: users.id
     is the lowercased employee id (api_service.users.user_id_of).
     """
     async with services.db.sessions() as db:
-        return await db.scalar(
+        user = await db.scalar(
             select(User).where(User.employee_id == employee_id)
         ) or await db.get(User, employee_id.strip().lower())
-
-
-def continues(user: User, gaia_session_id: str) -> bool:
-    """Whether this gaia session id can name a conversation to go on with.
-
-    Not when there is none, and not when it is only the employee id again:
-    that is known to whoever knows the employee id.
-    """
-    given = gaia_session_id.strip().lower()
-    return bool(given) and given not in {
-        user.id.lower(),
-        (user.employee_id or "").lower(),
-    }
-
-
-async def _project(db, user: User) -> str:
-    """The user's gaia project, made on first use (and brought back when
-    the user deleted it in our UI)."""
-    project_id = gaia_project_id(user.id)
-    project = await db.get(Project, project_id)
-    if project is None:
-        db.add(Project(id=project_id, name=NAME, created_by=user.id))
-        await db.flush()
-        db.add(
-            ProjectMember(project_id=project_id, user_id=user.id, role="owner")
+        if user is not None:
+            return user
+        # name unknown until the first SSO login, which refreshes it
+        return await bind_employee(
+            db,
+            Employee(employee_id=employee_id, name=employee_id),
+            services.settings.admin_employee_ids,
         )
-    elif project.deleted_at is not None:
-        project.deleted_at = None
-    return project_id
 
 
 async def session_for(
     services: Services, user: User, gaia_session_id: str, first_text: str
 ) -> str:
-    """Our session id for this gaia session.
-
-    Created on first use, and again when the user deleted it in our UI or
-    when it is one made before gaia sessions had a project of their own.
-    Without a gaia session id it is a new session every time.
-    """
-    linked = continues(user, gaia_session_id)
+    """Our session id for this gaia session (created on first use, and
+    again when the user deleted it in our UI)."""
     async with services.db.sessions() as db:
-        project_id = await _project(db, user)
-        link = (
-            await db.get(GaiaSession, (user.id, gaia_session_id))
-            if linked
-            else None
-        )
+        link = await db.get(GaiaSession, (user.id, gaia_session_id))
         if link is not None:
             current = await db.get(ChatSession, link.session_id)
-            if (
-                current is not None
-                and current.deleted_at is None
-                and current.project_id == project_id
-            ):
-                await db.commit()
+            if current is not None and current.deleted_at is None:
                 return current.id
+        project_id = await db.scalar(
+            select(Project.id)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(ProjectMember.user_id == user.id, Project.is_default)
+        )
+        if project_id is None:
+            raise LookupError(f"user {user.id} has no default project")
         session = ChatSession(
             project_id=project_id, user_id=user.id, title=first_text[:40]
         )
         db.add(session)
         await db.flush()
-        if link is not None:
-            link.session_id = session.id
-        elif linked:
+        if link is None:
             db.add(
                 GaiaSession(
                     user_id=user.id,
@@ -103,5 +66,7 @@ async def session_for(
                     session_id=session.id,
                 )
             )
+        else:
+            link.session_id = session.id
         await db.commit()
         return session.id
