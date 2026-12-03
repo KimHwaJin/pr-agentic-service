@@ -124,8 +124,12 @@ class PersonaMiddleware(AgentMiddleware[AnalysisState, RunContext]):
         self, state: AnalysisState, runtime
     ) -> dict[str, Any] | None:
         ctx: RunContext = runtime.context
-        ctx.cache["memory"] = render_for_prompt(
-            await ctx.services.memory.contents(ctx.project_id)
+        ctx.cache["memory"] = (
+            render_for_prompt(
+                await ctx.services.memory.contents(ctx.project_id)
+            )
+            if ctx.memory
+            else ""
         )
         return {
             "active_agent": state.get("active_agent") or "main",
@@ -186,6 +190,8 @@ class PersonaMiddleware(AgentMiddleware[AnalysisState, RunContext]):
         allowed = set(PERSONA_TOOLS[persona])
         if ctx.code_level < 2:
             allowed.discard("run_custom_code")
+        if not ctx.memory:
+            allowed -= {"save_memory", "delete_memory"}
         indexes = {
             root: ctx.services.skills(root).index() for root in prompt.skills
         }

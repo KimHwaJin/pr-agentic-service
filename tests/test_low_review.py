@@ -25,7 +25,9 @@ def test_a_removed_model_falls_back_to_the_default():
     settings = Settings()
     rows = {
         "session": SimpleNamespace(code_level=None),
-        "project": SimpleNamespace(code_level=None, system_prompt=None),
+        "project": SimpleNamespace(
+            id="p1", created_by="u1", code_level=None, system_prompt=None
+        ),
     }
 
     async def get_row(db, model, row_id):
