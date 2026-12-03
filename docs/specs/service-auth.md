@@ -237,3 +237,34 @@ REDIS_URL: "redis://…"              # 지금과 같음 (세션·큐·executor 
 - **pr-batch PATCH의 다른 tenant**: pr-batch는 배치를 (tenant, 사용자)로 찾으므로, 저장된 tenant와 다른 tenant로 부르면 403이 아니라 404입니다(존재 여부를 드러내지 않음).
 - **사용자 = SSO 사번** (2026-11-01, 세 서비스 공통): 새 사용자의 `users.id`는 소문자 사번입니다(`api_service/users.py` `user_id_of`). 그래서 executor·pr-batch에 보내는 `X-User-Id`, 배치 owner, `disable-by-owner`의 `owner_id`, executor 작업 공간 `tenants/{tenant}/users/{사번}/…`이 모두 사번입니다. tenant가 달라도 사번이 같으면 같은 사람이고, 이 원칙은 비활성화에만 씁니다. 데이터 접근은 지금처럼 (tenant, 사번)으로 격리됩니다. `users.id`(36자)와 `X-User-Id` 형식에 맞지 않는 사번은 로그인을 거부합니다(403). 이전에 만들어진 사용자는 uuid가 남으므로 통합테스트 전 DB 리셋과 함께 전환합니다.
 - **외부 tenant의 사번 검증**: 외부 tenant key의 `X-User-Id`는 형식을 검사하고, `EMPLOYEE_ID_PATTERN`(정규식, 소문자 전체 일치)을 설정하면 그 패턴도 검사합니다. `SERVICE_USER_PREFIX`(`svc-`)로 시작하는 값은 시스템 계정이라 패턴 검사를 건너뜁니다. 외부 tenant에 key를 발급할 때 "X-User-Id = SSO 사번"을 약속받습니다.
+
+## 12. 변경: key는 한 사람 것 (2026-12-03, 보안조치)
+
+보안 점검에서 "`X-User-Id`를 검증 없이 호출자 신원으로 쓴다"는 지적을 받아, key 경로의 신원 규칙을 바꿨습니다. **이 장이 2장, 3.1, 3.3, 3.5와 11장의 `X-User-Id` 설명보다 우선합니다.** 서비스 오픈 전이라 하위호환은 두지 않습니다.
+
+**무엇이 문제였나**
+
+- key는 "어느 서비스(tenant)인가"만 증명했고, 사용자는 호출자가 보낸 `X-User-Id`가 전부였습니다.
+- 우리 자체 API(`current_user`)는 key의 tenant를 보지 않았습니다. 사번이 세 서비스 공통이라, 다른 tenant key에 우리 직원 사번을 넣으면 그 사람의 프로젝트·세션·메모리가 열렸습니다.
+- 일반키의 "자기 것만 조회"도 기준이 호출자가 고른 헤더였습니다.
+
+**바뀐 규칙** (`src/api_service/deps.py` `key_identity`)
+
+| 항목 | 규칙 |
+| --- | --- |
+| 소유자 | `api_clients.owner_user_id`(마이그레이션 0009). 발급할 때 관리자가 정합니다(`POST /admin/api-clients`의 `user_id`, 필수). 우리 tenant는 활성 사용자여야 하고 `users.id`로 저장합니다. 다른 tenant는 사번(설정 시 `EMPLOYEE_ID_PATTERN`) 또는 `svc-…`이고, 우리가 비활성화한 사번에는 발급하지 않습니다 |
+| 신원 | 언제나 key의 소유자입니다. `X-User-Id`는 선택이고 신원으로 쓰지 않습니다. 보냈는데 소유자와 다르면 403 `FORBIDDEN`입니다 |
+| 소유자 없는 key | 2026-12-03 이전에 발급한 key는 401 `INVALID_API_KEY`입니다. 재발급도 409이고, 소유자를 정해 새로 발급합니다 |
+| 우리 자체 API | 우리 tenant key만 받습니다. 다른 tenant key는 소유자가 누구든 403 `FORBIDDEN`입니다. 누구의 것도 아닌 조회(`/models`, `/catalog`)만 예외입니다 |
+| 게이트웨이 | 모든 tenant의 key가 씁니다. executor·pr-batch에는 소유자를 `X-User-Id`로 넘깁니다 |
+| 일반키 | 조회는 소유자 것만. 쿼리 `user_id`가 소유자와 다르면 403 |
+| 마스터키 | 조회는 그 key의 tenant 전체(`X-User-Id` 없이 넘기고 `user_id`는 필터). 다른 tenant는 보지 못합니다. 쓰기는 소유자 이름으로만 합니다 |
+| 마스터키의 취소 | 예외 하나: `POST /executor/executions/{id}/cancel`은 같은 tenant의 다른 사용자 실행에도 됩니다(`routers/executor.py` `_master_cancel`). executor가 실행 주인의 취소만 받으므로 그 주인 이름으로 넘기고, 우리 tenant면 그 실행을 기다리던 채팅 턴을 먼저 취소합니다. 로그 `executor_master_cancel`에 key 이름, 소유자, 실행 주인이 남습니다 |
+| 관리자 API | 그대로 key로는 403(`This API needs an SSO login.`)입니다. 테스트로 고정했습니다 |
+| 감사 로그 | `api_client_request`의 `user`는 key의 소유자입니다. 발급·재발급 로그(`api_client_issued`, `api_client_reissued`)에 종류와 소유자를 남깁니다 |
+
+**executor·pr-batch**: 바뀌는 것이 없습니다. 우리가 넘기는 `X-User-Id`가 "호출자가 보낸 값"에서 "key의 소유자"로 바뀌었을 뿐이고, 헤더와 형식은 같습니다.
+
+**호출자가 바꿀 것**: 사용자 여러 명을 한 key로 대신하던 호출자는 사용자마다 key를 발급받아야 합니다. 부하 테스트(`locust/`)도 사번마다 key를 씁니다.
+
+**남는 위험**: 우리 tenant 마스터키는 우리 사용자 전원의 실행을 조회·취소할 수 있습니다. 발급은 SSO 관리자만 하고, 필요한 사람에게만 줍니다. key 만료일은 아직 없습니다.

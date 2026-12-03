@@ -1,6 +1,6 @@
 # 부하 테스트 (Locust)
 
-통합 테스트 OPS-08 "동시 사용자 부하"를 수행하는 도구입니다. 서비스 코드와 따로 떨어져 있고 이미지에 들어가지 않습니다. 부하를 거는 PC에서 실행하고, 대상 서비스에는 키 호출(`X-Api-Key` + `X-User-Id`)로 들어가므로 SSO 로그인이 필요 없습니다.
+통합 테스트 OPS-08 "동시 사용자 부하"를 수행하는 도구입니다. 서비스 코드와 따로 떨어져 있고 이미지에 들어가지 않습니다. 부하를 거는 PC에서 실행하고, 대상 서비스에는 키 호출(`X-Api-Key`, 사번마다 그 사람의 키)로 들어가므로 SSO 로그인이 필요 없습니다.
 
 ## 무엇을 하는가
 
@@ -46,10 +46,10 @@ $env:LOAD_EXECUTOR_WEIGHT=1; $env:LOAD_GATEWAY_READ_WEIGHT=10; $env:LOAD_EXECUTO
    ```powershell
    pip install -r locust\requirements.txt
    ```
-2. `locust\users.example.csv`를 `locust\users.csv`로 복사하고 테스트용 사번을 한 줄에 하나씩 적습니다. **우리 서비스에 한 번 이상 로그인한 사번만** 됩니다(아니면 403). 가상 사용자 수가 사번 수보다 많으면 사번을 돌려 씁니다.
-3. 우리 테넌트 표준 키를 환경 변수로 넣습니다. 키는 파일에 적거나 커밋하지 않습니다.
+2. `locust\users.example.csv`를 `locust\users.csv`로 복사하고 한 줄에 `사번,그 사번의 API 키`를 적습니다. 키는 한 사람 것이라(2026-12-03) 테스트 사번마다 **시스템 > API 키**에서 우리 tenant, 소유자를 그 사번으로 해서 따로 발급합니다. **우리 서비스에 한 번 이상 로그인한 사번만** 됩니다(아니면 발급이 422). 가상 사용자 수가 사번 수보다 많으면 사번을 돌려 씁니다. `users.csv`에는 키 원문이 들어가므로 커밋하지 않습니다.
+3. 사번이 하나뿐이면 `users.csv`에 키를 적는 대신 환경 변수로 줄 수 있습니다. 어느 쪽이든 키 원문은 커밋하지 않습니다.
    ```powershell
-   $env:LOAD_API_KEY = "<우리 테넌트 표준 키 원문>"
+   # 사번이 하나뿐이면 users.csv에 키를 적는 대신: $env:LOAD_API_KEY = "<그 사번의 키 원문>"
    ```
 
 4. 분석 턴에서 계획이 값을 넣으라고 하는 입력 칸이 있으면 그 값을 미리 정해 줍니다. 이름은 파라미터 이름(또는 `<단계>.<tool>.<파라미터>` 키)입니다. 값을 주지 않은 필수 칸이 나오면 그 턴은 취소되고, 실패 사유에 `plan needs LOAD_PLAN_INPUTS for <키> (<타입>)`으로 필요한 칸이 나오므로 한 명으로 먼저 돌려 이름을 확인합니다.
@@ -107,7 +107,7 @@ locust -f locust\locustfile.py --host https://<host> --headless --html report.ht
 | `LOAD_CONFIG` | `locust/config.yml`(있으면) | 읽을 설정 파일. 환경 변수로만 줌 |
 | `LOAD_HOST` | (비움) | 대상 주소. 명령의 `--host`가 있으면 그쪽이 우선 |
 | `LOAD_USERS` / `LOAD_SPAWN_RATE` / `LOAD_RUN_SECONDS` | 0 / 1 / 0 | 고정 부하: 사용자 수, 초당 증가 수, 수행 시간(초, 0이면 멈출 때까지). `LOAD_USERS`가 0이면 `-u`, `-r`, `-t`를 따름 |
-| `LOAD_API_KEY` | (필수) | 우리 테넌트 표준 키 원문 |
+| `LOAD_API_KEY` | (없음) | `users.csv`의 줄에 키가 없을 때 쓰는 키. 그 키의 소유자 사번 하나로만 테스트할 때 씁니다 |
 | `LOAD_USERS_FILE` | `locust/users.csv` | 사번 목록 파일 |
 | `LOAD_API_PREFIX` | `/api/v1` | API 경로 앞부분 |
 | `LOAD_MODEL` | (비움) | 쓸 모델 이름. 비우면 서비스 기본 모델 |

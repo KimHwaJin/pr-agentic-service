@@ -59,15 +59,15 @@ BATCH_PASSED = {"content-type", "idempotency-key", "if-match", "accept"}
 USER_HEADER = {
     "name": "X-User-Id",
     "in": "header",
-    "required": True,
+    "required": False,
     "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
     "description": (
-        "Who calls (always required, every key kind). The agentic "
-        "service's tenant: one of its active users (employee id). "
-        "Another tenant: an employee id (system accounts svc-...). "
-        "Standard key: reads cover only this user's rows. Master key: reads "
+        "Optional, and never who the caller is: the caller is the owner "
+        "of the X-Api-Key key (set when the key is issued). Sent, it must "
+        "be that owner; anyone else is 403 FORBIDDEN. "
+        "Standard key: reads cover only the owner's rows. Master key: reads "
         "cover the whole tenant. "
-        "Writes are made for this user."
+        "Writes are made by the owner."
     ),
 }
 USER_QUERY = {
@@ -77,7 +77,7 @@ USER_QUERY = {
     "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
     "description": (
         "Reads only. Master key: narrows the tenant-wide read to this user. "
-        "Standard key: may only repeat X-User-Id (anything else is 403)."
+        "Standard key: may only name the key's owner (anything else is 403)."
     ),
 }
 PROJECT_HEADER = {
@@ -89,7 +89,7 @@ PROJECT_HEADER = {
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$",
     },
     "description": (
-        "Optional project. Our tenant: a project the X-User-Id user is a "
+        "Optional project. Our tenant: a project the key's owner is a "
         "member of (else 404). Another tenant: its own value, form-checked."
     ),
 }
@@ -147,12 +147,13 @@ GATEWAY_ERROR_SCHEMA = {
     },
 }
 OUR_ERRORS = {
-    "400": "INVALID_IDENTITY: X-User-Id missing or malformed, X-Project-Id/"
+    "400": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/"
     "X-Session-Id malformed, user_id query malformed",
     "401": "LOGIN_REQUIRED (no X-Api-Key) or INVALID_API_KEY (unknown or "
     "revoked key)",
-    "403": "FORBIDDEN: unknown or inactive user, or a standard key naming "
-    "another user in user_id",
+    "403": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id "
+    "names anyone but the owner, or a standard key names another user in "
+    "user_id",
     "404": "NOT_FOUND: the route is not open to key callers, the resource "
     "is not visible to the caller, or (our tenant) not a member of "
     "X-Project-Id",
@@ -824,8 +825,8 @@ def main() -> None:
 
 
 OUR_USER_DESCRIPTION = (
-    "One of our active users (users.id or employee id). These routes are "
-    "this service's own and need a user of our tenant."
+    "Optional; the caller is the key's owner. These routes are this "
+    "service's own: a key of another tenant is 403."
 )
 
 

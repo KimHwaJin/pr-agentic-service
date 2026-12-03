@@ -21,17 +21,18 @@
 
 ### 다른 서비스·에이전트 (API key)
 
-브라우저가 아닌 호출자는 쿠키 없이 관리자가 발급한 key와 사용자를 헤더로 보냅니다. 쿠키가 있으면 SSO로만 판정합니다.
+브라우저가 아닌 호출자는 쿠키 없이 관리자가 발급한 key를 헤더로 보냅니다. key는 한 사람 것이고(2026-12-03), 그 key의 소유자가 곧 호출한 사용자입니다. 쿠키가 있으면 SSO로만 판정합니다.
 
 | 헤더 | 규칙 |
 | --- | --- |
 | `X-Api-Key` | 시스템 화면 "API 키"에서 발급(`pas_live_…`, 로컬·dev `pas_dev_…`). 모르는·폐기된 key는 401 `INVALID_API_KEY` |
-| `X-User-Id` | 우리 사용자의 `users.id` 또는 사번(우리가 `users.id`로 바꿔 넘김). 없거나 형식 오류 400 `INVALID_IDENTITY`, 미등록·비활성 사용자 403. `users.id`는 소문자 SSO 사번입니다. 다른 tenant 키가 executor·배치 게이트웨이를 부를 때는 **SSO 사번**(시스템 호출은 `svc-…`)을 보내야 하고, 형식(설정 시 `EMPLOYEE_ID_PATTERN`)만 확인해 그대로 넘깁니다 |
+| `X-User-Id` | **선택. 신원으로 쓰지 않습니다.** 사용자는 key의 소유자(발급할 때 정한 사번)입니다. 보냈다면 소유자와 같아야 하고(우리 tenant는 `users.id` 또는 사번), 다르면 403 `FORBIDDEN`, 형식 오류는 400 `INVALID_IDENTITY`. 소유자가 미등록·비활성이면 403. 소유자가 없는 옛 key는 401 `INVALID_API_KEY` |
+| key의 tenant | 우리 tenant key만 이 서비스의 API(프로젝트·세션·run·메모리·아티팩트·배치 리포트 등)를 부를 수 있습니다. 다른 tenant key는 executor·배치 게이트웨이만 쓸 수 있고 그 밖은 403 `FORBIDDEN`입니다(`/models`, `/catalog` 조회 제외) |
 | `X-Project-Id`, `X-Session-Id` | 선택. 경로의 프로젝트·세션과 다르면 400. executor 입구에서는 그 호출자의 tenant가 우리면 멤버십을 확인하고, 다른 tenant면 형식만 봅니다 |
 
-Swagger(`/docs`)에서는 Authorize 버튼에 `X-Api-Key`·`X-User-Id`가 있고, 각 API에 `X-Project-Id`·`X-Session-Id` 입력칸이 있습니다. 같은 브라우저에 SSO 로그인 쿠키가 있으면 쿠키가 우선이라 헤더는 무시됩니다. 관리자 API(`/admin/...`)는 key로 부를 수 없습니다(403). key 요청은 감사 로그(`api_service.audit`)에 남습니다.
+Swagger(`/docs`)에서는 Authorize 버튼에 `X-Api-Key`가 있고, 각 API에 `X-User-Id`(선택)·`X-Project-Id`·`X-Session-Id` 입력칸이 있습니다. 같은 브라우저에 SSO 로그인 쿠키가 있으면 쿠키가 우선이라 헤더는 무시됩니다. 관리자 API(`/admin/...`)는 key로 부를 수 없습니다(403). key 요청은 감사 로그(`api_service.audit`)에 남습니다.
 
-관리자용: `GET /api/v1/admin/api-clients`, `POST /api/v1/admin/api-clients` `{name, tenant, kind?, own_tenant?, description?}` (`kind`: `standard` 일반키(기본) | `master` 마스터키) → `{client, api_key}`(key 원문은 이때 한 번만, 바로 active), `POST /api/v1/admin/api-clients/{id}/reissue` → `{client, api_key}`(같은 이름·tenant·종류로 새 key, 이전 key는 바로 끊김, 폐기된 key는 409), `POST /api/v1/admin/api-clients/{id}/revoke`, `POST /api/v1/admin/api-clients/tenants/{tenant}/revoke` → `{tenant, revoked}`. `tenant`는 필수이고, 우리 tenant로 발급하려면 `own_tenant: true`가 필요합니다(없으면 422).
+관리자용: `GET /api/v1/admin/api-clients`, `POST /api/v1/admin/api-clients` `{name, tenant, user_id, kind?, own_tenant?, description?}` (`user_id`: key의 소유자. 우리 tenant는 활성 사용자의 `users.id` 또는 사번, 다른 tenant는 사번 또는 `svc-…`. 아니면 422. `kind`: `standard` 일반키(기본, 게이트웨이 조회가 소유자 것만) | `master` 마스터키(게이트웨이 조회가 그 tenant 전체, 다른 사용자의 실행 취소 가능)) → `{client, api_key}`(key 원문은 이때 한 번만, 바로 active), `POST /api/v1/admin/api-clients/{id}/reissue` → `{client, api_key}`(같은 이름·tenant·소유자·종류로 새 key, 이전 key는 바로 끊김, 폐기된 key와 소유자가 없는 옛 key는 409), `POST /api/v1/admin/api-clients/{id}/revoke`, `POST /api/v1/admin/api-clients/tenants/{tenant}/revoke` → `{tenant, revoked}`. `tenant`는 필수이고, 우리 tenant로 발급하려면 `own_tenant: true`가 필요합니다(없으면 422).
 
 **오류 응답:** 모든 오류는 executor와 같은 모양입니다. executor·배치 게이트웨이로 받은 오류도 이 모양으로 옵니다.
 

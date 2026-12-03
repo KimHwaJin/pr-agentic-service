@@ -1,4 +1,4 @@
-"""Callers with one of our keys (X-Api-Key + X-User-Id) and our calls out."""
+"""Callers with one of our keys (X-Api-Key, its owner) and our calls out."""
 
 import asyncio
 import json
@@ -23,6 +23,7 @@ from src.dtest.worker import executor_events
 
 USER = "0c8a2f86-5d0e-4e55-9a3c-6f2f0f6a1b11"
 KEY = "pas_dev_secret-value"
+OURS = Settings().executor_tenant_id
 
 
 class _Db:
@@ -67,14 +68,16 @@ class _Db:
         return Session()
 
 
-def _client(status="active", tenant="partner"):
+def _client(status="active", tenant=OURS, owner=USER):
     return ApiClient(
         id="c-1",
-        name="partner-agent",
+        name="our-agent",
         tenant=tenant,
         key_prefix=KEY[:12],
         key_sha256=api_clients.digest(KEY),
         status=status,
+        kind="standard",
+        owner_user_id=owner,
     )
 
 
@@ -125,22 +128,42 @@ def _authenticate(db, headers, **kw):
     return request, user
 
 
-def test_key_caller_acts_as_the_user_it_names():
+def test_key_caller_is_the_owner_of_its_key():
     db = _Db([_client()], [_user()])
-    request, user = _authenticate(
-        db, {"X-Api-Key": KEY, "X-User-Id": USER.upper()}
-    )
-    assert user.id == USER  # lowercased before the lookup
+    request, user = _authenticate(db, {"X-Api-Key": KEY})
+    assert user.id == USER
     assert deps.caller_of(request) == api_clients.Caller(
-        "c-1", "partner-agent", "partner"
+        "c-1", "our-agent", OURS, "standard", USER
     )
+    assert request.state.caller_user_id == USER
+
+
+@pytest.mark.parametrize("named", [USER.upper(), "E1"])
+def test_user_header_may_only_repeat_the_owner(named):
+    # users.id or the owner's employee id, in any case
+    _, user = _authenticate(
+        _Db([_client()], [_user()]), {"X-Api-Key": KEY, "X-User-Id": named}
+    )
+    assert user.id == USER
+
+
+def test_user_header_naming_anyone_else_is_refused():
+    other = User(
+        id="e2", employee_id="E2", name="n", role="user", is_active=True
+    )
+    with pytest.raises(ApiError) as err:
+        _authenticate(
+            _Db([_client()], [_user(), other]),
+            {"X-Api-Key": KEY, "X-User-Id": "e2"},
+        )
+    assert (err.value.status, err.value.code) == (403, "FORBIDDEN")
 
 
 @pytest.mark.parametrize("status", ["pending", "revoked"])
 def test_keys_not_active_are_refused(status):
     db = _Db([_client(status)], [_user()])
     with pytest.raises(ApiError) as err:
-        _authenticate(db, {"X-Api-Key": KEY, "X-User-Id": USER})
+        _authenticate(db, {"X-Api-Key": KEY})
     assert err.value.status == 401
 
 
@@ -150,80 +173,123 @@ def test_unknown_key_is_refused():
     assert err.value.status == 401
 
 
-@pytest.mark.parametrize("user_id", [None, "Bad Id", "-x", "a" * 65])
-def test_user_header_is_required_and_checked(user_id):
-    headers = {"X-Api-Key": KEY}
-    if user_id:
-        headers["X-User-Id"] = user_id
+def test_a_key_without_an_owner_is_refused():
+    # issued before keys had owners: no header can stand in for one
+    db = _Db([_client(owner=None)], [_user()])
     with pytest.raises(ApiError) as err:
-        _authenticate(_Db([_client()], [_user()]), headers)
+        _authenticate(db, {"X-Api-Key": KEY, "X-User-Id": USER})
+    assert (err.value.status, err.value.code) == (401, "invalid_api_key")
+
+
+@pytest.mark.parametrize("user_id", ["Bad Id", "-x", "a" * 65])
+def test_user_header_is_checked_for_form(user_id):
+    with pytest.raises(ApiError) as err:
+        _authenticate(
+            _Db([_client()], [_user()]),
+            {"X-Api-Key": KEY, "X-User-Id": user_id},
+        )
     assert (err.value.status, err.value.code) == (400, "INVALID_IDENTITY")
 
 
 @pytest.mark.parametrize("users", [[], [_user(active=False)]])
-def test_unknown_or_inactive_users_are_forbidden(users):
+def test_unknown_or_inactive_owners_are_forbidden(users):
     with pytest.raises(HTTPException) as err:
-        _authenticate(
-            _Db([_client()], users), {"X-Api-Key": KEY, "X-User-Id": USER}
-        )
+        _authenticate(_Db([_client()], users), {"X-Api-Key": KEY})
     assert err.value.status_code == 403
 
 
-def test_employee_id_names_the_same_user():
-    _, user = _authenticate(
-        _Db([_client(tenant="pr-agentic")], [_user()]),
-        {"X-Api-Key": KEY, "X-User-Id": "E1"},
-    )
-    assert user.id == USER
+def test_another_tenants_key_never_opens_our_own_apis():
+    # the same employee id is the same person in every tenant: a partner
+    # key owned by (or naming) one of our users must not become that user
+    for owner in [USER, "their.user-7"]:
+        api_clients._cache.clear()
+        db = _Db([_client(tenant="partner", owner=owner)], [_user()])
+        for headers in [{}, {"X-User-Id": USER}, {"X-User-Id": "E1"}]:
+            with pytest.raises(ApiError) as err:
+                _authenticate(db, {"X-Api-Key": KEY, **headers})
+            assert err.value.status == 403
 
 
-def test_outside_tenants_bring_their_own_user_ids():
-    _REQUEST_DB[0] = _Db([_client(tenant="partner")], [])
-    request = _request({"X-Api-Key": KEY, "X-User-Id": "Their.User-7"})
+def test_another_tenants_key_works_on_the_gateways_as_its_owner():
+    _REQUEST_DB[0] = _Db([_client(tenant="partner", owner="their.user-7")], [])
+    request = _request({"X-Api-Key": KEY})
     services = request.app.state.services
     caller, user_id, user = asyncio.run(
-        deps.key_identity(request, services, any_user_outside=True)
+        deps.key_identity(request, services, gateway=True)
     )
     assert (caller.tenant, user_id, user) == ("partner", "their.user-7", None)
-    # our own APIs still need one of our users
-    with pytest.raises(HTTPException) as err:
-        asyncio.run(deps.key_identity(request, services))
-    assert err.value.status_code == 403
+    assert request.state.caller_user_id == "their.user-7"
+    # it cannot say it is someone else of its tenant
+    spoof = _request({"X-Api-Key": KEY, "X-User-Id": "their.user-8"})
+    with pytest.raises(ApiError) as err:
+        asyncio.run(deps.key_identity(spoof, services, gateway=True))
+    assert (err.value.status, err.value.code) == (403, "FORBIDDEN")
 
 
-def test_outside_tenants_cannot_act_for_one_we_deactivated():
+def test_outside_owners_we_deactivated_are_refused():
     # the same employee id is the same person in every tenant
     gone = User(
         id="e1", employee_id="E1", name="n", role="user", is_active=False
     )
-    _REQUEST_DB[0] = _Db([_client(tenant="partner")], [gone])
-    request = _request({"X-Api-Key": KEY, "X-User-Id": "E1"})
+    _REQUEST_DB[0] = _Db([_client(tenant="partner", owner="e1")], [gone])
+    request = _request({"X-Api-Key": KEY})
     services = request.app.state.services
     with pytest.raises(HTTPException) as err:
+        asyncio.run(deps.key_identity(request, services, gateway=True))
+    assert err.value.status_code == 403
+
+
+def test_our_tenant_needs_our_users_on_gateways_too():
+    _REQUEST_DB[0] = _Db([_client(owner="someone")], [])
+    request = _request({"X-Api-Key": KEY})
+    with pytest.raises(HTTPException) as err:
         asyncio.run(
-            deps.key_identity(request, services, any_user_outside=True)
+            deps.key_identity(
+                request, request.app.state.services, gateway=True
+            )
         )
     assert err.value.status_code == 403
+
+
+def _owner(tenant, user_id, users=(), **settings):
+    services = SimpleNamespace(
+        settings=Settings(**settings), db=_Db(users=users)
+    )
+    return asyncio.run(deps.key_owner(cast(Any, services), tenant, user_id))
+
+
+def test_a_key_of_our_tenant_is_issued_to_one_of_our_active_users():
+    assert _owner(OURS, "E1", [_user()]) == USER  # kept as users.id
+    for users in [[], [_user(active=False)]]:
+        deps._USER_CACHE.clear()
+        with pytest.raises(HTTPException) as err:
+            _owner(OURS, "e1", users)
+        assert err.value.status_code == 422
 
 
 @pytest.mark.parametrize(
     ("user_id", "ok"),
     [("E12345", True), ("svc-report", True), ("their.user-7", False)],
 )
-def test_outside_users_are_employee_ids_when_a_pattern_is_set(user_id, ok):
-    _REQUEST_DB[0] = _Db([_client(tenant="partner")], [])
-    settings = Settings(employee_id_pattern=r"e[0-9]{5}")
-    request = _request(
-        {"X-Api-Key": KEY, "X-User-Id": user_id}, settings=settings
-    )
-    services = request.app.state.services
-    run = deps.key_identity(request, services, any_user_outside=True)
+def test_outside_owners_are_employee_ids_when_a_pattern_is_set(user_id, ok):
     if ok:
-        assert asyncio.run(run)[1] == user_id.lower()
+        owner = _owner("partner", user_id, employee_id_pattern=r"e[0-9]{5}")
+        assert owner == user_id.lower()
         return
-    with pytest.raises(ApiError) as err:
-        asyncio.run(run)
-    assert (err.value.status, err.value.code) == (400, "INVALID_IDENTITY")
+    with pytest.raises(HTTPException) as err:
+        _owner("partner", user_id, employee_id_pattern=r"e[0-9]{5}")
+    assert err.value.status_code == 422
+
+
+def test_outside_keys_are_not_issued_to_one_we_deactivated():
+    gone = User(
+        id="e1", employee_id="E1", name="n", role="user", is_active=False
+    )
+    with pytest.raises(HTTPException) as err:
+        _owner("partner", "E1", [gone])
+    assert err.value.status_code == 422
+    with pytest.raises(HTTPException):
+        _owner("partner", "Bad Id")
 
 
 def test_our_user_id_is_the_lowercased_employee_id():
@@ -235,20 +301,8 @@ def test_our_user_id_is_the_lowercased_employee_id():
             user_id_of(bad)
 
 
-def test_our_tenant_needs_our_users_on_gateways_too():
-    _REQUEST_DB[0] = _Db([_client(tenant="dtest-agent-service")], [])
-    request = _request({"X-Api-Key": KEY, "X-User-Id": "someone"})
-    with pytest.raises(HTTPException) as err:
-        asyncio.run(
-            deps.key_identity(
-                request, request.app.state.services, any_user_outside=True
-            )
-        )
-    assert err.value.status_code == 403
-
-
 def test_project_header_must_match_the_path():
-    headers = {"X-Api-Key": KEY, "X-User-Id": USER, "X-Project-Id": "p-2"}
+    headers = {"X-Api-Key": KEY, "X-Project-Id": "p-2"}
     with pytest.raises(ApiError) as err:
         _authenticate(
             _Db([_client()], [_user()]),
@@ -289,44 +343,49 @@ def test_the_cookie_decides_when_both_are_sent():
 
 
 def test_admin_apis_refuse_key_callers():
+    # even a key whose owner is an administrator
     request, user = _authenticate(
-        _Db([_client()], [_user(role="admin")]),
-        {"X-Api-Key": KEY, "X-User-Id": USER},
+        _Db([_client()], [_user(role="admin")]), {"X-Api-Key": KEY}
     )
     with pytest.raises(HTTPException) as err:
         asyncio.run(deps.admin_user(request, user))
     assert err.value.status_code == 403
+    assert err.value.detail == "Administrator APIs need an SSO login."
 
 
 def test_sso_only_apis_refuse_key_callers():
+    # the answer administrators' routes give a key: kept as it is
     _REQUEST_DB[0] = _Db([_client()], [_user(role="admin")])
     request = _request({"X-Api-Key": KEY, "X-User-Id": USER})
     with pytest.raises(HTTPException) as err:
         asyncio.run(deps.sso_user(request))
     assert err.value.status_code == 403
+    assert err.value.detail == "This API needs an SSO login."
     with pytest.raises(HTTPException) as err:
         asyncio.run(deps.sso_user(_request({})))
     assert err.value.status_code == 401
 
 
-def test_a_key_alone_reads_what_is_no_ones():
+def test_reads_that_are_no_ones_take_any_tenants_key():
     _REQUEST_DB[0] = _Db([_client()], [_user()])
     request = _request({"X-Api-Key": KEY})
-    assert asyncio.run(deps.user_or_service(request)) is None
-    assert deps.caller_of(request) is not None
-    named = _request({"X-Api-Key": KEY, "X-User-Id": USER})
-    user = asyncio.run(deps.user_or_service(named))
-    assert user is not None and user.id == USER
+    user = asyncio.run(deps.user_or_service(request))
+    assert user is not None and user.id == USER  # our tenant: the owner
+    api_clients._cache.clear()
+    _REQUEST_DB[0] = _Db([_client(tenant="partner", owner="e9")], [_user()])
+    outside = _request({"X-Api-Key": KEY})
+    assert asyncio.run(deps.user_or_service(outside)) is None
+    assert deps.caller_of(outside) is not None
 
 
 def test_a_revoked_key_is_forgotten_here_at_once():
     client = _client()
     db = _Db([client], [_user()])
-    _authenticate(db, {"X-Api-Key": KEY, "X-User-Id": USER})
+    _authenticate(db, {"X-Api-Key": KEY})
     client.status = "revoked"
     api_clients.forget(client.key_sha256)
     with pytest.raises(ApiError):
-        _authenticate(db, {"X-Api-Key": KEY, "X-User-Id": USER})
+        _authenticate(db, {"X-Api-Key": KEY})
 
 
 def test_keys_are_random_and_only_hashed():

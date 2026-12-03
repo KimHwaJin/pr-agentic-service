@@ -1,5 +1,7 @@
 # executor 게이트웨이 API (`/api/v1/executor/…`)
 
+> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+
 pr-agentic-service를 거쳐 executor를 부르는 API입니다. executor는 Python 코드를 Jupyter 커널에서 실행하고, 결과(노트북, 출력, 아티팩트)를 보관합니다. 호출자는 executor 주소와 key를 모르고, 이 서비스의 key와 `X-User-Id`로 부릅니다.
 
 먼저 [00-common.md](00-common.md)를 읽습니다. 주소, key 종류, `X-User-Id`, 조회 범위, 오류 형식, 넘어가는 헤더는 거기에 있고 여기서는 반복하지 않습니다.

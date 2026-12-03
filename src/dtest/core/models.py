@@ -427,6 +427,8 @@ class ApiClient(Timestamped, Base):
     """A service or agent that calls this API with ``X-Api-Key``.
 
     Only the SHA-256 of the key is kept; the key is shown once when issued.
+    A key is one person's: ``owner_user_id`` is the caller's identity, and
+    ``X-User-Id`` is never taken as one (it may only repeat the owner).
     ``tenant`` is the executor tenant its executions and batches go to.
     Our keys at the executor and pr-batch are allowed every tenant, so a
     client is active once issued; ``pending`` is no longer given (it was
@@ -441,9 +443,13 @@ class ApiClient(Timestamped, Base):
     key_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     # active | revoked
     status: Mapped[str] = mapped_column(String(16), default="active")
-    # standard: the gateways read only what X-User-Id owns; master: their
-    # reads cover the whole tenant (a user_id query narrows them). Writes
-    # are the same for both: X-User-Id is who they are made for.
+    # the user the key belongs to: who every request with it is made by
+    # (users.id in our tenant, an SSO employee id in another). None only
+    # on keys issued before 2026-12-03, which are refused.
+    owner_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # standard: the gateways read only what the owner owns; master: their
+    # reads cover the whole tenant (a user_id query narrows them), and it
+    # may cancel another user's execution. Other writes are the owner's.
     kind: Mapped[str] = mapped_column(
         String(16), default="standard", server_default="standard"
     )

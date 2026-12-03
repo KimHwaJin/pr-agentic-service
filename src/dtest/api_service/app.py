@@ -209,11 +209,14 @@ def audit_line(request: Request, status: int, tenant: str) -> None:
 
 
 def _caller_headers_together(app: FastAPI) -> None:
-    """OpenAPI: X-Api-Key and X-User-Id as one requirement (sent together).
+    """OpenAPI: several security schemes of one operation as one
+    requirement (sent together).
 
-    FastAPI lists two security schemes as alternatives; Swagger would then
-    send only one of them. Our paths only; other APIs on the app are left
-    as they are.
+    FastAPI lists them as alternatives; Swagger would then send only one.
+    Ours has one today (``X-Api-Key``; ``X-User-Id`` is an optional plain
+    header since keys have owners), so this only keeps a later second
+    scheme from becoming an alternative. Our paths only; other APIs on
+    the app are left as they are.
     """
     build = app.openapi
 

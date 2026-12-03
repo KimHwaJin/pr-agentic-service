@@ -9,11 +9,12 @@ for two kinds of caller:
   runtime/maintenance/event Stream pages for admins (sent with the
   executor's operator key, ``EXECUTOR_ADMIN_API_KEY``). Its one write on
   an execution is an admin's cancel, of any tenant (``_cancel``);
-- services and agents with one of our keys (``X-Api-Key`` + ``X-User-Id``,
-  always): the executor API of their tenant, writes included, made for the
-  user of ``X-User-Id``. A standard key reads only that user's executions,
-  a master key the whole tenant (``deps.gateway_scope``). They never reach
-  the executor directly, so this is their only way in.
+- services and agents with one of our keys (``X-Api-Key``): the executor
+  API of their tenant, writes included, made by the key's owner (never an
+  ``X-User-Id`` they sent). A standard key reads only its owner's
+  executions, a master key the whole tenant (``deps.gateway_scope``) and
+  it may cancel another user's execution there (``_master_cancel``). They
+  never reach the executor directly, so this is their only way in.
 
 The executor gets our key and identity headers made here from what we
 verified, never the caller's own ``X-*`` headers.
@@ -137,6 +138,8 @@ _ALLOWED: list[tuple[str, str, Sso, bool]] = [
     ("POST", r"maintenance/runs", "ops", False),
 ]
 ROUTES = [(m, re.compile(p), s, k) for m, p, s, k in _ALLOWED]
+# a master key's cancel reaches every user's execution of its tenant
+CANCEL = re.compile(rf"{E}/cancel")
 
 
 def _readable(pattern: str) -> str:
@@ -159,11 +162,13 @@ def relay_description() -> str:
     return (
         "executor `/api/v1/<path>` through this service; any other path "
         "is 404.\n\n"
-        "**API key callers** (`X-Api-Key` + `X-User-Id`, always) may use "
-        "the routes below. A standard key reads only the `X-User-Id` "
-        "user's executions (a `user_id` query naming anyone else is 403); "
-        "a master key reads the whole tenant, `user_id` narrowing it. "
-        "Writes are made for `X-User-Id`:\n\n"
+        "**API key callers** (`X-Api-Key`) may use the routes below, as "
+        "the key's owner: `X-User-Id` is not who the caller is (sent, it "
+        "must be the owner). A standard key reads only its owner's "
+        "executions (a `user_id` query naming anyone else is 403); a "
+        "master key reads the whole tenant, `user_id` narrowing it, and "
+        "may cancel another user's execution. Every other write is made "
+        "by the key's owner:\n\n"
         "| Method | Path |\n| --- | --- |\n"
         f"{rows}\n\n"
         "Runtime, maintenance, event Streams, attempts and diagnostics "
@@ -200,12 +205,14 @@ async def relay(
         if route is None or route[1] is None:
             raise HTTPException(404, "Not available through this service.")
         return await _for_user(services, request, path, route, user)
-    caller, user_id, user = await key_identity(
-        request, services, any_user_outside=True
-    )
+    caller, user_id, user = await key_identity(request, services, gateway=True)
     assert user_id is not None
     if route is None or not route[2]:
         raise HTTPException(404, "Not available through this service.")
+    if caller.master and CANCEL.fullmatch(path.strip("/")):
+        return await _master_cancel(
+            services, request, route[0]["execution"], caller, user_id
+        )
     return await _for_caller(services, request, path, caller, user_id, user)
 
 
@@ -330,6 +337,78 @@ async def _cancel(
     return JSONResponse(
         {**(result or {}), "cancelled_run_id": run_id}, status_code=202
     )
+
+
+async def _master_cancel(
+    services: Services,
+    request: Request,
+    execution_id: str,
+    caller: Caller,
+    owner: str,
+) -> JSONResponse | StreamingResponse:
+    """A master key stops an execution of its tenant, whoever's: the one
+    write it makes on another user's work (an operator ending a job that
+    holds too much of a runtime). Never another tenant's.
+
+    The executor takes a cancel only from the execution's own user, so it
+    goes in that user's name with the caller's body as sent; who asked
+    (the key and its owner) is in our log. In our tenant a chat turn
+    waiting for the execution is cancelled first, as for an administrator
+    (``_cancel``). The executor's errors go back as they are.
+    """
+    executor = services.executor
+    ours = caller.tenant == services.settings.executor_tenant_id
+    try:
+        found = await executor.get(
+            execution_id, Identity(tenant=caller.tenant)
+        )
+    except ExecutorError as exc:
+        body = exc.body
+        if not isinstance(body, dict):
+            body = {"error": {"code": "", "message": str(body)}}
+        return JSONResponse(body, status_code=exc.status)
+    except httpx.TimeoutException:
+        raise ApiError(
+            504, "executor_timeout", "The executor did not answer in time."
+        ) from None
+    except httpx.HTTPError:
+        raise executor_unavailable() from None
+    context = found.get("context") or {}
+    who = Identity(
+        user_id=context.get("user_id") or owner,
+        project_id=context.get("project_id"),
+        session_id=context.get("session_id"),
+        tenant=caller.tenant,
+    )
+    run_id = await _waiting_run(services, execution_id) if ours else None
+    if run_id:
+        await request_cancel(
+            services, run_id, f"마스터키({caller.name}, {owner})가 취소"
+        )
+    body = await request.body()
+    headers = executor.headers(who)
+    if kind := request.headers.get("content-type"):
+        headers["content-type"] = kind
+    response = await _forward(
+        services,
+        "POST",
+        f"executions/{execution_id}/cancel",
+        {},
+        body,
+        headers,
+    )
+    log.info(
+        "executor_master_cancel client=%s tenant=%s by=%s execution_id=%s "
+        "owner=%s run_id=%s status=%s",
+        caller.name,
+        caller.tenant,
+        owner,
+        execution_id,
+        who.user_id or "",
+        run_id or "",
+        response.status_code,
+    )
+    return response
 
 
 async def _waiting_run(services: Services, execution_id: str) -> str | None:

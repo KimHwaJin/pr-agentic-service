@@ -2,8 +2,9 @@
 
 ``/api/v1/batch/{path}`` relays to pr-batch ``/api/v1/{path}`` with our key
 (``X-Api-Key: BATCH_API_KEY``) and the caller as ``X-User-Id``: the SSO user,
-or the user a key caller names (always sent to us). pr-batch shows each
-user only their own batches and scripts (404 otherwise). A master key's
+or the owner of a key caller's key (never a header it sent). pr-batch
+shows each user only their own batches and scripts (404 otherwise). A
+master key's
 reads go without ``X-User-Id``, over the tenant, its ``user_id`` query as
 the filter (``deps.gateway_scope``).
 
@@ -445,7 +446,7 @@ async def batch_gateway(
         user_id = user.id if user else None
     else:
         caller, caller_user, user = await key_identity(
-            request, services, any_user_outside=True
+            request, services, gateway=True
         )
         assert caller_user is not None
         user_id, params = gateway_scope(request, caller, caller_user)
