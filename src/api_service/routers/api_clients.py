@@ -10,8 +10,8 @@ another tenant has no active key left, pr-batch turns its batches off
 
 The tenant is always named. Our own tenant is given only on purpose
 (``own_tenant``). A key is one person's (``user_id``, kept as
-``owner_user_id``): every request with it is that person's, and
-``X-User-Id`` is never taken as who the caller is. The kind decides the
+``owner_user_id``): every request with it is that person's, and no
+``X-User-Id`` is read from the caller. The kind decides the
 reach of gateway reads: a ``standard`` key reads only what its owner
 owns, a ``master`` key the whole tenant (a ``user_id`` query narrows it)
 and may cancel another user's execution. Other writes are the owner's.

@@ -428,7 +428,7 @@ class ApiClient(Timestamped, Base):
 
     Only the SHA-256 of the key is kept; the key is shown once when issued.
     A key is one person's: ``owner_user_id`` is the caller's identity, and
-    ``X-User-Id`` is never taken as one (it may only repeat the owner).
+    no ``X-User-Id`` is read from callers.
     ``tenant`` is the executor tenant its executions and batches go to.
     Our keys at the executor and pr-batch are allowed every tenant, so a
     client is active once issued; ``pending`` is no longer given (it was

@@ -1,10 +1,10 @@
 # executor 게이트웨이 API (`/api/v1/executor/…`)
 
-> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+> **2026-12-03 변경:** `X-User-Id`는 없어졌습니다. 호출자는 `X-Api-Key` key의 소유자(발급할 때 정함)입니다. 헤더를 보내도 읽지 않습니다. 자세한 규칙은 [00-common.md](00-common.md) 4장.
 
-pr-agentic-service를 거쳐 executor를 부르는 API입니다. executor는 Python 코드를 Jupyter 커널에서 실행하고, 결과(노트북, 출력, 아티팩트)를 보관합니다. 호출자는 executor 주소와 key를 모르고, 이 서비스의 key와 `X-User-Id`로 부릅니다.
+pr-agentic-service를 거쳐 executor를 부르는 API입니다. executor는 Python 코드를 Jupyter 커널에서 실행하고, 결과(노트북, 출력, 아티팩트)를 보관합니다. 호출자는 executor 주소와 key를 모르고, 이 서비스의 key로 부릅니다(사용자는 그 key의 소유자).
 
-먼저 [00-common.md](00-common.md)를 읽습니다. 주소, key 종류, `X-User-Id`, 조회 범위, 오류 형식, 넘어가는 헤더는 거기에 있고 여기서는 반복하지 않습니다.
+먼저 [00-common.md](00-common.md)를 읽습니다. 주소, key 종류와 소유자, 조회 범위, 오류 형식, 넘어가는 헤더는 거기에 있고 여기서는 반복하지 않습니다.
 
 ## 1. 개념
 
@@ -16,7 +16,7 @@ Execution 1──1 Notebook                        (실행한 셀과 출력이 �
 
 | 개념 | 설명 |
 | --- | --- |
-| Execution | 실행 한 건. 커널 하나를 잡고 Operation을 차례로 실행합니다. 호출자의 tenant, `X-User-Id`(소유자), `X-Project-Id`, `X-Session-Id`가 `context`로 붙고 바뀌지 않습니다 |
+| Execution | 실행 한 건. 커널 하나를 잡고 Operation을 차례로 실행합니다. 호출자의 tenant, key의 소유자, `X-Project-Id`, `X-Session-Id`가 `context`로 붙고 바뀌지 않습니다 |
 | Operation | 한 번에 제출하는 Step 묶음. 최초 제출에 하나가 들어 있고, MULTI에서는 이후 계속 추가합니다 |
 | Step | 실행할 Python 코드 하나. `sequence`는 Execution 전체에서 0부터 이어지는 번호입니다 |
 | SINGLE | 제출한 Operation을 끝까지 실행하고 Execution을 끝냅니다 |
@@ -70,8 +70,7 @@ API key로 부를 수 있는 21개입니다. 이 밖의 `/api/v1/executor/…` �
 공통 헤더(아래 예시에서는 한 번만 적습니다):
 
 ```http
-X-Api-Key: pas_live_xxxxxxxx
-X-User-Id: e12345
+X-Api-Key: pas_live_xxxxxxxx     (사용자 = 이 key의 소유자)
 X-Project-Id: project-100        (선택)
 X-Session-Id: session-100        (선택, X-Project-Id가 있어야 함)
 Content-Type: application/json   (POST)
@@ -209,7 +208,7 @@ GET  /executions/{id}                         → SUCCEEDED / FAILED
 | `operation.operation_timeout_seconds` | | Operation 전체 제한(초). 없으면 제한 없음 |
 | `operation.metadata`, `metadata` | | 호출자 값. 키 32개 이하(`^[a-z][a-z0-9_]{0,63}$`), JSON 4096바이트 이하. 조회 결과와 완료 이벤트에 그대로 나옵니다. 비밀값을 넣지 않습니다 |
 
-- 본문에 `context`, `tenant_id`, `actor`를 넣지 않습니다(422). 사용자·프로젝트·세션·tenant는 헤더로 정해지고, 누가 했는지(`created_by`)는 `X-User-Id`로 기록됩니다.
+- 본문에 `context`, `tenant_id`, `actor`를 넣지 않습니다(422). 사용자와 tenant는 key가, 프로젝트·세션은 헤더가 정하고, 누가 했는지(`created_by`)는 key의 소유자로 기록됩니다.
 - **코드는 `INLINE`으로 보냅니다.** `PATH` source는 쓸 수 없습니다.
 - 한도를 넘으면 422 `INVALID_EXECUTION_SPEC`이고 `details[].context`에 한도와 실제 값이 들어갑니다.
 
@@ -217,10 +216,10 @@ GET  /executions/{id}                         → SUCCEEDED / FAILED
 
 최신순 목록입니다. 쿼리: `user_id`, `project_id`, `session_id`, `trigger_type`, `status`, `cursor`, `limit`(1~200, 기본 100). 필터는 AND입니다.
 
-- `user_id`는 마스터키에서 소유자로 거를 때 씁니다. 일반키는 빼거나 `X-User-Id`와 같은 값만 넣을 수 있고, 다르면 403 `FORBIDDEN`입니다. 형식이 틀리면 400 `INVALID_IDENTITY`입니다.
+- `user_id`는 마스터키에서 소유자로 거를 때 씁니다. 일반키는 빼거나 key의 소유자와 같은 값만 넣을 수 있고, 다르면 403 `FORBIDDEN`입니다. 형식이 틀리면 400 `INVALID_IDENTITY`입니다.
 - `project_id`, `session_id`는 `X-Project-Id`, `X-Session-Id`와 같은 형식 검사를 받습니다.
 
-- 일반키는 `X-User-Id`의 실행만, 마스터키는 tenant 전체 실행입니다([00-common 4.2](00-common.md#42-조회-범위는-key-종류가-정합니다)).
+- 일반키는 key 소유자의 실행만, 마스터키는 tenant 전체 실행입니다([00-common 4.2](00-common.md#42-조회-범위는-key-종류가-정합니다)).
 - 각 항목은 [ExecutionSummaryResponse](#schema-executionsummaryresponse)입니다. `context.user_id`로 소유자를 압니다.
 
 ### 5.3 `GET /executions/{execution_id}` 실행 상태
@@ -238,7 +237,7 @@ GET  /executions/{id}                         → SUCCEEDED / FAILED
 | `workspace` | `path`, `notebook_path`, `notebook_projection{status, attempt_count, error_message, projected_at}` |
 | `recovery` | 커널 정리 상태 (`runtime_session_cleanup_status`, `runtime_abort_status`) |
 | `trigger`, `metadata`, `tenant_id` | 제출할 때의 값 |
-| `created_by`, `updated_by` | 그 쓰기를 한 `X-User-Id` |
+| `created_by`, `updated_by` | 그 쓰기를 한 key의 소유자 |
 | `created_by_client`, `updated_by_client` | executor가 본 API key의 클라이언트 이름. 이 게이트웨이를 거친 요청은 모두 `pr-agentic-service`입니다(호출자 key 이름이 아닙니다) |
 
 ### 5.4 `GET /executions/{execution_id}/result` 통합 결과
@@ -366,7 +365,7 @@ MULTI에서 방금 붙인 Operation의 결과만 볼 때는 `/operations/{operat
 
 ## 9. 레퍼런스: 경로별 파라미터와 응답
 
-`X-Api-Key`, `X-User-Id`(필수), `X-Project-Id`, `X-Session-Id`(선택)는 모든 경로에 공통이라 표에서 뺐습니다. 모든 경로는 00-common 6.1의 게이트웨이 오류와 422(요청 형식 오류)를 낼 수 있습니다. 쿼리 `user_id`는 목록 조회에만 적었습니다(00-common 4.2 규칙).
+`X-Api-Key`(필수), `X-Project-Id`, `X-Session-Id`(선택)는 모든 경로에 공통이라 표에서 뺐습니다. 모든 경로는 00-common 6.1의 게이트웨이 오류와 422(요청 형식 오류)를 낼 수 있습니다. 쿼리 `user_id`는 목록 조회에만 적었습니다(00-common 4.2 규칙).
 
 <!-- gen:begin endpoints -->
 #### `GET /api/v1/executor/executions`
@@ -375,7 +374,7 @@ List execution history
 
 | 위치 | 이름 | 타입 | 필수 | 기본값 | 제약 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only repeat X-User-Id (anything else is 403). |
+| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only name the key's owner (anything else is 403). |
 | query | `project_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$` |  |
 | query | `session_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$` |  |
 | query | `trigger_type` | [TriggerType](#schema-triggertype) \| null |  |  |  |  |

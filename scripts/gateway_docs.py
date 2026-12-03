@@ -56,20 +56,6 @@ UPSTREAM_IDENTITY = {
 EXECUTOR_PASSED = {"content-type"}
 BATCH_PASSED = {"content-type", "idempotency-key", "if-match", "accept"}
 
-USER_HEADER = {
-    "name": "X-User-Id",
-    "in": "header",
-    "required": False,
-    "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
-    "description": (
-        "Optional, and never who the caller is: the caller is the owner "
-        "of the X-Api-Key key (set when the key is issued). Sent, it must "
-        "be that owner; anyone else is 403 FORBIDDEN. "
-        "Standard key: reads cover only the owner's rows. Master key: reads "
-        "cover the whole tenant. "
-        "Writes are made by the owner."
-    ),
-}
 USER_QUERY = {
     "name": "user_id",
     "in": "query",
@@ -147,13 +133,12 @@ GATEWAY_ERROR_SCHEMA = {
     },
 }
 OUR_ERRORS = {
-    "400": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/"
-    "X-Session-Id malformed, user_id query malformed",
+    "400": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id "
+    "query malformed",
     "401": "LOGIN_REQUIRED (no X-Api-Key) or INVALID_API_KEY (unknown or "
     "revoked key)",
-    "403": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id "
-    "names anyone but the owner, or a standard key names another user in "
-    "user_id",
+    "403": "FORBIDDEN: the key's owner is unknown or inactive, or a "
+    "standard key names another user in user_id",
     "404": "NOT_FOUND: the route is not open to key callers, the resource "
     "is not visible to the caller, or (our tenant) not a member of "
     "X-Project-Id",
@@ -239,7 +224,6 @@ def rewrite(
             )
         )
     ]
-    params.append(USER_HEADER)
     if scope in {"executor", "registration"}:
         params.append(PROJECT_HEADER)
     if scope == "executor":
@@ -460,7 +444,7 @@ def endpoint_section(method: str, path: str, op: dict[str, Any]) -> str:
     params = [
         p
         for p in op.get("parameters", [])
-        if p["name"] not in {"X-User-Id", "X-Project-Id", "X-Session-Id"}
+        if p["name"] not in {"X-Project-Id", "X-Session-Id"}
     ]
     if params:
         lines += [
@@ -731,7 +715,7 @@ def main() -> None:
                 for p in op.get("parameters", [])
                 if p["in"] != "header"
                 or p["name"].lower() == "idempotency-key"
-            ] + [{**USER_HEADER, "description": OUR_USER_DESCRIPTION}]
+            ]
             op["security"] = [{"X-Api-Key": []}]
             op["tags"] = ["batch (pr-agentic-service)"]
             op.pop("operationId", None)
@@ -822,12 +806,6 @@ def main() -> None:
         f"executor: {len(exec_spec['paths'])} paths, "
         f"batch: {len(batch_spec['paths'])} paths"
     )
-
-
-OUR_USER_DESCRIPTION = (
-    "Optional; the caller is the key's owner. These routes are this "
-    "service's own: a key of another tenant is 403."
-)
 
 
 if __name__ == "__main__":

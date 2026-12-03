@@ -1,6 +1,6 @@
 # Batch gateway: guide for coding agents
 
-> **Changed 2026-12-03:** the caller is the owner of the `X-Api-Key` key. `X-User-Id` is optional and, when sent, must be that owner (anyone else is 403). Read `X-User-Id` in the examples below as the key owner's id. Rules: [00-common.md](00-common.md) section 4.
+> **Changed 2026-12-03:** there is no `X-User-Id`. The caller is the owner of the `X-Api-Key` key, set when the key is issued; a service acting for several users holds one key per user. A header still sent is not read. Rules: [00-common.md](00-common.md) section 4.
 
 You are writing a client that uploads Jupyter notebooks and runs them on a schedule (or on demand) through the **batch gateway** of pr-agentic-service. This one file is enough to write that client. Read the rules first. Use the TypeScript types at the end (and `openapi/batch-gateway.openapi.json`) as the exact field contract.
 
@@ -17,7 +17,7 @@ You are writing a client that uploads Jupyter notebooks and runs them on a sched
 ### MUST
 
 1. Send `X-Api-Key: <key>` on every request. Read it from config or an env var (e.g. `AGENTIC_API_KEY`). Never hard-code it or log it.
-2. Send `X-User-Id: <employee id>` on **every** request, reads included. Use lower case, matching `^[a-z0-9][a-z0-9._-]{0,63}$`. If it is missing or malformed, you get `400 INVALID_IDENTITY`. Every script, batch and run belongs to (tenant of the key, this user).
+2. Do not send a user header. Who you are is the owner of your key (an employee id, set when the key was issued); an `X-User-Id` header is not read. Every script, batch and run belongs to (tenant of the key, owner of the key).
 3. Send an `Idempotency-Key` **header** on every POST, PATCH and DELETE to `/api/v1/batch/…` (1–255 chars, ASCII, no spaces; use a UUID).
    - Make it once per logical write, before the first try.
    - Reuse it with the same body on retries.
@@ -34,7 +34,7 @@ You are writing a client that uploads Jupyter notebooks and runs them on a sched
 
 ### MUST NOT
 
-1. Do not send unknown fields. JSON bodies reject them with `422 VALIDATION_ERROR`. Do not send `tenant_id`, `user_id`, `owner_id` or `actor` in a body; the owner is always `X-User-Id`.
+1. Do not send unknown fields. JSON bodies reject them with `422 VALIDATION_ERROR`. Do not send `tenant_id`, `user_id`, `owner_id` or `actor` in a body; the owner is always the owner of the key.
 2. Do not send `X-Tenant-Id`. It is ignored, because the key fixes the tenant.
 3. Do not call pr-batch or the executor directly. Only these gateways.
 4. Do not reuse an `Idempotency-Key` for a different body (`409 IDEMPOTENCY_CONFLICT`). Do not reuse one after a `409 REVISION_CONFLICT`: fetch the new ETag and use a **new** key.
@@ -47,7 +47,6 @@ You are writing a client that uploads Jupyter notebooks and runs them on a sched
 | Header | When | Value |
 | --- | --- | --- |
 | `X-Api-Key` | always | the issued key |
-| `X-User-Id` | always | acting user. The owner of what you create |
 | `Idempotency-Key` | POST, PATCH, DELETE under `/api/v1/batch/` | UUID per logical write. pr-batch keeps it 7 days |
 | `If-Match` | rename/delete script; update/delete/enable/disable batch | the ETag, quotes included |
 | `X-Project-Id` | optional, `POST /batches` only | stored on the batch, never changes. For the agentic service's own tenant it must be a project the user is a member of |
@@ -62,12 +61,12 @@ Response headers: `ETag` (detail and write responses), `Location` (creates), `Co
 
 | | standard key | master key |
 | --- | --- | --- |
-| `GET /scripts`, `GET /batches` | only the `X-User-Id` user's | the whole tenant |
-| query `user_id` | optional; must equal `X-User-Id`, else `403 FORBIDDEN` | narrows the list to that user |
+| `GET /scripts`, `GET /batches` | only the key owner's | the whole tenant |
+| query `user_id` | optional; must be the key's owner, else `403 FORBIDDEN` | narrows the list to that user |
 | detail routes | someone else's → `404` | any in the tenant |
-| writes | as `X-User-Id` | as `X-User-Id` |
+| writes | as the key's owner | as the key's owner |
 
-A malformed `user_id` returns `400 INVALID_IDENTITY`. Every Script, Version, Batch and Run carries `user_id` (owner; not on versions), `created_by`/`updated_by` (the `X-User-Id` that made the change) and `created_by_client`/`updated_by_client` (the calling key's name, `pr-agentic-service` through this gateway). Both are `null` for changes no user made, such as scheduled runs and status updates. `GET /runtimes` is the same list for everyone, though `X-User-Id` is still required.
+A malformed `user_id` returns `400 INVALID_IDENTITY`. Every Script, Version, Batch and Run carries `user_id` (owner; not on versions), `created_by`/`updated_by` (the key owner who made the change) and `created_by_client`/`updated_by_client` (the calling key's name, `pr-agentic-service` through this gateway). Both are `null` for changes no user made, such as scheduled runs and status updates. `GET /runtimes` is the same list for everyone.
 
 ## 4. Flows
 
@@ -187,7 +186,7 @@ SKIPPED                                       (policy decided not to run; termin
   - For a QUEUED or RUNNING run, the reply is `202` with `cancel_requested: true` and the **same** status. Poll until `CANCELLED`.
   - A terminal run returns `409 NOT_CANCELLABLE`.
 - Read `notebook_status` only after the run is terminal.
-- Result notebook: when the run is `COMPLETED`, download `result.notebook_artifact_id` from the executor gateway with `GET /api/v1/executor/artifacts/{notebook_artifact_id}/content`, using the same key and the same `X-User-Id`.
+- Result notebook: when the run is `COMPLETED`, download `result.notebook_artifact_id` from the executor gateway with `GET /api/v1/executor/artifacts/{notebook_artifact_id}/content`, using the same key.
 - Execution details are at `GET /api/v1/executor/executions/{execution_id}`. See `executor-for-agents.md` for the notebook and cell routes.
 - RunView fields you need: `id`, `batch_id`, `user_id` (owner), `status`, `skip_reason`, `failure_type`, `cancel_requested`, `trigger` (`MANUAL` or `SCHEDULED`), `scheduled_for`, `execution_id`, `notebook_status`, `result.notebook_artifact_id`, `last_error` and `completed_at`.
 - `failure_type` is set only when the run is `FAILED`. It is the executor's `state.reason.code` of the failed execution (for example `TOOL_ERROR`; the list is in `executor-for-agents.md`), or pr-batch's own `SUBMIT_REJECTED` (the executor refused the submission) or `ABANDONED` (the executor could not be reached for 24 hours). Show an unknown value as it is, with `last_error`.
@@ -196,14 +195,14 @@ SKIPPED                                       (policy decided not to run; termin
 ### 4.5 Turn a chat notebook into a script (agentic service route)
 
 - Call `POST /api/v1/batch/scripts/from-notebook` with `{"artifact_id": "<executor NOTEBOOK artifact id>", "name"?: "…"}`. It returns `201 ScriptView`.
-- Only for keys of the agentic service's own tenant, with `X-User-Id` an active user who can see that artifact.
+- Only for keys of the agentic service's own tenant, whose owner is an active user who can see that artifact.
 - An artifact that is not a notebook returns 422.
 - Send an `Idempotency-Key` header (the same rule as the other writes). It goes to pr-batch as sent and shares its key space with script upload (`POST /scripts`).
 - A key names one registration. To register the same notebook again (after deleting its script, or under another name), use a new key. You get a new script.
 
 ### 4.6 Batch reports (agentic service routes)
 
-When a run of an agentic-tenant batch completes successfully, the service writes an analysis report and stores it as an executor artifact appended to the run's notebook. Failed runs get no report. Only the owner (the execution's `context.user_id`) sees their reports, and `X-User-Id` must be an active user of the service.
+When a run of an agentic-tenant batch completes successfully, the service writes an analysis report and stores it as an executor artifact appended to the run's notebook. Failed runs get no report. Only the owner (the execution's `context.user_id`) sees their reports, and the key must be one of the service's own tenant.
 
 | route | what |
 | --- | --- |
@@ -234,7 +233,7 @@ All errors have one shape (pr-batch's errors and the gateway's):
 
 | HTTP | `error.code` | cause | what the client does |
 | --- | --- | --- | --- |
-| 400 | `INVALID_IDENTITY` | `X-User-Id` or `user_id` missing or malformed | fix; no retry |
+| 400 | `INVALID_IDENTITY` | `user_id` malformed | fix; no retry |
 | 401 | `LOGIN_REQUIRED`, `INVALID_API_KEY` | no key, or unknown or revoked key | fix config; stop |
 | 403 | `FORBIDDEN` | unknown or inactive user (agentic tenant), standard key with someone else's `user_id`, own-route call from another tenant's user | no retry |
 | 404 | `NOT_FOUND` | route not in the list; missing, deleted, other tenant, or (standard key) other user | check the path or id |
@@ -321,7 +320,7 @@ class BatchGateway:
     def __init__(self, user_id: str):
         self.http = httpx.Client(base_url=os.environ["AGENTIC_BASE_URL"].rstrip("/"),
                                  timeout=httpx.Timeout(70.0, connect=5.0))  # gateway waits 60 s
-        self.base = {"X-Api-Key": os.environ["AGENTIC_API_KEY"], "X-User-Id": user_id.lower()}
+        self.base = {"X-Api-Key": os.environ["AGENTIC_API_KEY"]}  # this user's own key
 
     def _call(self, method: str, path: str, *, write: bool = False,
               etag: str | None = None, headers: dict | None = None, **kw) -> httpx.Response:
@@ -466,7 +465,7 @@ gw.update(batch["id"], {"script_version_number": None})    # re-pin to latest; s
 
 ## 8. Checklist (common mistakes)
 
-- [ ] `X-User-Id` on every request, reads too.
+- [ ] No `X-User-Id`: one key per user, and the key's owner is the caller.
 - [ ] `Idempotency-Key` header on every POST, PATCH and DELETE under `/api/v1/batch/`. Same key on retry, new key after `REVISION_CONFLICT`.
 - [ ] `If-Match` with the quotes, from the latest GET or write response.
 - [ ] `runtime` copied from `GET /runtimes`.
@@ -476,7 +475,7 @@ gw.update(batch["id"], {"script_version_number": None})    # re-pin to latest; s
 - [ ] Poll runs at ≥ 5 s. `SKIPPED` is terminal too.
 - [ ] Result notebook from the executor gateway: `/api/v1/executor/artifacts/{notebook_artifact_id}/content`.
 - [ ] Follow `Location` only after rewriting `/api/v1/` → `/api/v1/batch/`.
-- [ ] Standard key: no `user_id` filter, or exactly your `X-User-Id`.
+- [ ] Standard key: no `user_id` filter, or exactly your key's owner.
 - [ ] Ignore unknown response fields and unknown event types.
 
 ## 9. Types

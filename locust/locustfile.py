@@ -257,11 +257,9 @@ class ServiceUser(HttpUser):
         self.employee = next(NEXT_ID)
         self.batches: list[str] | None = None
         self.turns = 0
-        # the key decides who this is; X-User-Id only says it again, so
-        # a key issued to someone else fails at once (403)
-        self.client.headers.update(
-            {"X-Api-Key": KEYS[self.employee], "X-User-Id": self.employee}
-        )
+        # the key decides who this is (no X-User-Id): on_start checks
+        # that /users/me answers with this employee
+        self.client.headers.update({"X-Api-Key": KEYS[self.employee]})
         with self.client.get(
             f"{PREFIX}/users/me", name="GET /users/me", catch_response=True
         ) as r:
@@ -269,7 +267,14 @@ class ServiceUser(HttpUser):
                 # 401: the key, 403: this id never logged in or is inactive
                 r.failure(f"users/me {r.status_code}: {r.text[:200]}")
                 raise StopUser()
-            self.project = r.json()["default_project_id"]
+            me = r.json()
+            owner = me["user"]
+            ids = {owner["id"], str(owner.get("employee_id") or "").lower()}
+            if self.employee not in ids:
+                # the key in users.csv was issued to someone else
+                r.failure(f"key of {self.employee} is {owner['id']}'s")
+                raise StopUser()
+            self.project = me["default_project_id"]
         self.scope = {"X-Project-Id": self.project} if SEND_PROJECT else {}
         if GATEWAY_READ_WEIGHT or EXECUTOR_MAX_ACTIVE:
             self.seed()

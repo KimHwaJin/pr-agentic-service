@@ -32,24 +32,16 @@ API_KEY = APIKeyHeader(
     description="Key of a service or agent (시스템 > API 키). Not with the "
     "SSO cookie: a request with the cookie is decided by it alone.",
 )
-UserHeader = Annotated[
-    str | None,
-    Header(
-        alias="X-User-Id",
-        description="Optional, and never who the caller is: the key's "
-        "owner is. Sent, it must be that owner (anyone else is 403).",
-    ),
-]
 
 
 async def identity_headers(
     x_api_key: Annotated[str | None, Security(API_KEY)] = None,
-    x_user_id: UserHeader = None,
 ) -> None:
-    """Documents the caller headers; ``current_user`` checks them.
+    """Documents the caller's credential; ``current_user`` checks it.
 
-    ``X-Api-Key`` is the one credential (the security requirement);
-    ``X-User-Id`` is a plain optional header.
+    ``X-Api-Key`` is all a key caller sends: the user is the key's owner.
+    There is no ``X-User-Id`` on our API (2026-12-03): it is not read,
+    so one a caller still sends changes nothing.
     """
 
 
@@ -156,20 +148,20 @@ async def key_identity(
 ) -> tuple[Caller, str | None, User | None]:
     """(api client, user id to send on, our user) of a keyed request.
 
-    The user is the key's owner (``api_clients.owner_user_id``), never a
-    header: ``X-User-Id`` may be left out, and one that names anyone else
-    is 403. A key of our tenant is one of our active users'. A key of
-    another tenant works in that tenant's own space, and only through the
-    executor and batch gateways (``gateway``): anywhere else it is 403,
-    whoever its owner is, since the same employee id is the same person
-    in every tenant and would otherwise open our user's projects. Its
-    owner is refused once we deactivated that person (unknown ones pass).
-    ``user_required`` False (``/models``, the catalog): reads that are no
-    one's, which a key of another tenant may make too (no user: None).
+    The user is the key's owner (``api_clients.owner_user_id``). No header
+    names one: ``X-User-Id`` is not read at all, so a caller cannot ask to
+    be anyone else. A key of our tenant is one of our active users'. A
+    key of another tenant works in that tenant's own space, and only
+    through the executor and batch gateways (``gateway``): anywhere else
+    it is 403, whoever its owner is, since the same employee id is the
+    same person in every tenant and would otherwise open our user's
+    projects. Its owner is refused once we deactivated that person
+    (unknown ones pass). ``user_required`` False (``/models``, the
+    catalog): reads that are no one's, which a key of another tenant may
+    make too (no user: None).
     """
     caller = await _caller(request, services)
     request.state.api_client = caller
-    named = identity_header(request, "x-user-id", USER_ID, lower=True)
     _same_as_path(request)
     owner = caller.owner
     if not owner:
@@ -180,7 +172,6 @@ async def key_identity(
         )
     request.state.caller_user_id = owner
     if caller.tenant != services.settings.executor_tenant_id:
-        _owner_named(named, {owner})
         if not gateway:
             if not user_required:
                 return caller, None, None
@@ -199,22 +190,8 @@ async def key_identity(
     user = await _user(services, owner)
     if user is None or not user.is_active:
         raise HTTPException(403, "Unknown or inactive user.")
-    _owner_named(named, {user.id, (user.employee_id or "").lower()})
     request.state.caller_user_id = user.id
     return caller, user.id, user
-
-
-def _owner_named(named: str | None, owner: set[str]) -> None:
-    """``X-User-Id`` is not who the caller is; sent, it must be the key's
-    owner (``users.id`` or employee id), so a caller that still sends it
-    learns at once that it cannot act for anyone else."""
-    if named is not None and named not in owner:
-        raise ApiError(
-            403,
-            "FORBIDDEN",
-            "X-User-Id differs from the key's owner; a key acts only for "
-            "the user it was issued to.",
-        )
 
 
 async def key_owner(services: Services, tenant: str, user_id: str) -> str:

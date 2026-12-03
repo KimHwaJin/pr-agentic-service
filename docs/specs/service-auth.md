@@ -253,7 +253,7 @@ REDIS_URL: "redis://…"              # 지금과 같음 (세션·큐·executor 
 | 항목 | 규칙 |
 | --- | --- |
 | 소유자 | `api_clients.owner_user_id`(마이그레이션 0009). 발급할 때 관리자가 정합니다(`POST /admin/api-clients`의 `user_id`, 필수). 우리 tenant는 활성 사용자여야 하고 `users.id`로 저장합니다. 다른 tenant는 사번(설정 시 `EMPLOYEE_ID_PATTERN`) 또는 `svc-…`이고, 우리가 비활성화한 사번에는 발급하지 않습니다 |
-| 신원 | 언제나 key의 소유자입니다. `X-User-Id`는 선택이고 신원으로 쓰지 않습니다. 보냈는데 소유자와 다르면 403 `FORBIDDEN`입니다 |
+| 신원 | 언제나 key의 소유자입니다. 들어오는 `X-User-Id` 헤더는 없앴습니다(2026-12-03, 읽지 않으므로 보내도 소유자로 동작하고 OpenAPI에도 없습니다) |
 | 소유자 없는 key | 2026-12-03 이전에 발급한 key는 401 `INVALID_API_KEY`입니다. 재발급도 409이고, 소유자를 정해 새로 발급합니다 |
 | 우리 자체 API | 우리 tenant key만 받습니다. 다른 tenant key는 소유자가 누구든 403 `FORBIDDEN`입니다. 누구의 것도 아닌 조회(`/models`, `/catalog`)만 예외입니다 |
 | 게이트웨이 | 모든 tenant의 key가 씁니다. executor·pr-batch에는 소유자를 `X-User-Id`로 넘깁니다 |
@@ -263,7 +263,7 @@ REDIS_URL: "redis://…"              # 지금과 같음 (세션·큐·executor 
 | 관리자 API | 그대로 key로는 403(`This API needs an SSO login.`)입니다. 테스트로 고정했습니다 |
 | 감사 로그 | `api_client_request`의 `user`는 key의 소유자입니다. 발급·재발급 로그(`api_client_issued`, `api_client_reissued`)에 종류와 소유자를 남깁니다 |
 
-**executor·pr-batch**: 바뀌는 것이 없습니다. 우리가 넘기는 `X-User-Id`가 "호출자가 보낸 값"에서 "key의 소유자"로 바뀌었을 뿐이고, 헤더와 형식은 같습니다.
+**executor·pr-batch**: 바뀌는 것이 없습니다. 호출자에게서 `X-User-Id`를 받지 않게 됐지만, 우리가 executor·pr-batch로 넘기는 `X-User-Id`는 그대로 있고 값이 "호출자가 보낸 값"에서 "key의 소유자"로 바뀌었을 뿐이고, 헤더와 형식은 같습니다.
 
 **호출자가 바꿀 것**: 사용자 여러 명을 한 key로 대신하던 호출자는 사용자마다 key를 발급받아야 합니다. 부하 테스트(`locust/`)도 사번마다 key를 씁니다.
 
