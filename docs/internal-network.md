@@ -65,3 +65,5 @@
 ## gaia 접근 키 검사와 우리 경로
 
 `GAIA_DEPLOYMENT=development`부터 gaia 템플릿의 `AuthMiddleware`(gaia/core.py)가 `accesskey` 헤더 없는 요청에 401 `{"detail": "Access key is required"}`를 줍니다. 우리 경로(`/api/v1/`, `/view/`, `/dev/`)는 SSO와 우리 API 키로 따로 막혀 있고 브라우저의 `/dev/`는 그 키를 보낼 수 없으므로, `mount_api`의 `skip_gaia_auth`가 앱이 미들웨어 스택을 만들 때 그 미들웨어를 우리 경로만 건너뛰게 감쌉니다(`api_service/paths.py`). gaia 템플릿 API(`/api/admin/appReady`, `/{workflow}/api/completion` 등)는 그대로 키를 검사합니다. 기동 로그 `gaia_auth_skipped_on_own_paths`가 찍히면 적용된 것입니다.
+
+`/`는 GET(HEAD)일 때만 우리 경로로 봅니다(SSO 로그인 뒤 브라우저가 돌아오는 곳). gaia 템플릿의 A2A JSON-RPC가 `POST /`에 있어서, 2026-12-03 이전에는 `/` 전체가 키 검사를 건너뛰어 `accesskey` 없이 A2A를 부를 수 있었습니다. 지금은 `POST /`를 포함해 GET이 아닌 `/` 요청에 gaia 키 검사가 그대로 걸립니다(`paths._skips`, `tests/test_gaia_auth_skip.py`).

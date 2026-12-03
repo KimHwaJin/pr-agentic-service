@@ -13,7 +13,8 @@ for two kinds of caller:
   API of their tenant, writes included, made by the key's owner (they
   send no ``X-User-Id``; one sent is not read). A standard key reads
   only its owner's executions, a master key the whole tenant
-  (``deps.gateway_scope``) and it may cancel another user's execution there (``_master_cancel``). They
+  (``deps.gateway_scope``) and it may cancel another user's execution
+  there (``_master_cancel``). They
   never reach the executor directly, so this is their only way in.
 
 The executor gets our key and identity headers made here from what we
@@ -165,7 +166,8 @@ def relay_description() -> str:
         "**API key callers** (`X-Api-Key`) may use the routes below, as "
         "the key's owner; there is no `X-User-Id`. A standard key reads "
         "only its owner's executions (a `user_id` query naming anyone "
-        "else is 403); a master key reads the whole tenant, `user_id` narrowing it, and "
+        "else is 403); a master key reads the whole tenant, `user_id` "
+        "narrowing it, and "
         "may cancel another user's execution. Every other write is made "
         "by the key's owner:\n\n"
         "| Method | Path |\n| --- | --- |\n"
