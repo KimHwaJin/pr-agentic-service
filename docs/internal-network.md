@@ -72,4 +72,4 @@
 
 `GAIA_DEPLOYMENT=development`부터 gaia 템플릿의 `AuthMiddleware`(gaia/core.py)가 `accesskey` 헤더 없는 요청에 401 `{"detail": "Access key is required"}`를 줍니다. 우리 경로(`/api/v1/`, `/view/`, `/dev/`)는 SSO와 우리 API 키로 따로 막혀 있고 브라우저의 `/dev/`는 그 키를 보낼 수 없으므로, `mount_api`의 `skip_gaia_auth`가 앱이 미들웨어 스택을 만들 때 그 미들웨어를 우리 경로만 건너뛰게 감쌉니다(`api_service/paths.py`). gaia 템플릿 API(`/api/admin/appReady`, `/{workflow}/api/completion` 등)는 그대로 키를 검사합니다. 기동 로그 `gaia_auth_skipped_on_own_paths`가 찍히면 적용된 것입니다.
 
-`/`는 GET(HEAD)일 때만 우리 경로로 봅니다(SSO 로그인 뒤 브라우저가 돌아오는 곳). gaia 템플릿의 A2A JSON-RPC가 `POST /`에 있어서, 2026-12-03 이전에는 `/` 전체가 키 검사를 건너뛰어 `accesskey` 없이 A2A를 부를 수 있었습니다. 지금은 `POST /`를 포함해 GET이 아닌 `/` 요청에 gaia 키 검사가 그대로 걸립니다(`paths._skips`, `tests/test_gaia_auth_skip.py`).
+`/`는 GET(HEAD)일 때만 우리 경로로 봅니다(SSO 로그인 뒤 브라우저가 돌아오는 곳). 그 밖의 `/` 요청에서는 gaia 키 검사를 건너뛰지 않습니다(`paths._skips`). **다만 gaia 템플릿 자체가 `/`에는 키 검사를 하지 않습니다(2026-12-03 확인).** 그래서 gaia의 A2A JSON-RPC(`POST /`)는 `accesskey` 없이 호출되고, 본문의 `metadata.user_id`는 아무나 넣을 수 있는 값입니다. 이 경로의 보호는 키 검사가 아니라 위 "격리"(가이아 전용 프로젝트, 메모리·지침 미적재, 세션 값 없는 호출은 일회용 대화, 사용자 자동 생성 없음)가 맡습니다.
