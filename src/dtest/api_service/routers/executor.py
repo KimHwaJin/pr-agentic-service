@@ -10,10 +10,10 @@ for two kinds of caller:
   executor's operator key, ``EXECUTOR_ADMIN_API_KEY``). Its one write on
   an execution is an admin's cancel, of any tenant (``_cancel``);
 - services and agents with one of our keys (``X-Api-Key``): the executor
-  API of their tenant, writes included, made by the key's owner (never an
-  ``X-User-Id`` they sent). A standard key reads only its owner's
-  executions, a master key the whole tenant (``deps.gateway_scope``) and
-  it may cancel another user's execution there (``_master_cancel``). They
+  API of their tenant, writes included, made by the key's owner (they
+  send no ``X-User-Id``; one sent is not read). A standard key reads
+  only its owner's executions, a master key the whole tenant
+  (``deps.gateway_scope``) and it may cancel another user's execution there (``_master_cancel``). They
   never reach the executor directly, so this is their only way in.
 
 The executor gets our key and identity headers made here from what we
@@ -163,10 +163,9 @@ def relay_description() -> str:
         "executor `/api/v1/<path>` through this service; any other path "
         "is 404.\n\n"
         "**API key callers** (`X-Api-Key`) may use the routes below, as "
-        "the key's owner: `X-User-Id` is not who the caller is (sent, it "
-        "must be the owner). A standard key reads only its owner's "
-        "executions (a `user_id` query naming anyone else is 403); a "
-        "master key reads the whole tenant, `user_id` narrowing it, and "
+        "the key's owner; there is no `X-User-Id`. A standard key reads "
+        "only its owner's executions (a `user_id` query naming anyone "
+        "else is 403); a master key reads the whole tenant, `user_id` narrowing it, and "
         "may cancel another user's execution. Every other write is made "
         "by the key's owner:\n\n"
         "| Method | Path |\n| --- | --- |\n"

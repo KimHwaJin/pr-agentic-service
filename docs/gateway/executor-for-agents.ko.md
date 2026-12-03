@@ -1,6 +1,6 @@
 # executor 게이트웨이: 코딩 에이전트용 가이드
 
-> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+> **2026-12-03 변경:** `X-User-Id`는 없어졌습니다. 호출자는 `X-Api-Key` key의 소유자(발급할 때 정함)이고, 사용자 여러 명을 대신하는 서비스는 사용자마다 key를 씁니다. 헤더를 보내도 읽지 않습니다. 자세한 규칙은 [00-common.md](00-common.md) 4장.
 
 이 문서는 pr-agentic-service의 **executor 게이트웨이**로 Python 코드를 실행하는 클라이언트를 만들 때 씁니다. 클라이언트를 만드는 데 이 파일 하나면 됩니다. 규칙을 먼저 읽고, 필드 계약은 끝의 TypeScript 타입(과 `openapi/executor-gateway.openapi.json`)을 그대로 따릅니다.
 
@@ -15,7 +15,7 @@
 ### MUST (반드시)
 
 1. 모든 요청에 `X-Api-Key: <key>`를 보냅니다. key는 설정이나 환경 변수(예: `AGENTIC_API_KEY`)에서 읽습니다. 코드에 넣거나 로그에 남기지 않습니다. 형식은 stg·prd가 `pas_live_…`, dev가 `pas_dev_…`입니다.
-2. 조회를 포함한 **모든** 요청에 `X-User-Id: <사번>`을 보냅니다. 호출 서비스가 직접 인증한 사용자를 소문자로, `^[a-z0-9][a-z0-9._-]{0,63}$` 형식으로 넣습니다. 없거나 형식이 틀리면 `400 INVALID_IDENTITY`입니다.
+2. 사용자 헤더를 보내지 않습니다. 호출자는 key의 소유자(발급할 때 정한 사번)입니다. 다른 사용자로 부르려면 그 사용자의 key를 씁니다. `X-User-Id` 헤더는 읽지 않습니다.
 3. 모든 POST에 `Content-Type: application/json`을 보냅니다.
 4. 논리적인 쓰기 하나마다 `idempotency_key`(UUID 문자열, 1~255자)를 **첫 시도 전에** 한 번 만듭니다. 헤더가 아니라 JSON 본문에 넣습니다. 그 쓰기를 재시도할 때는 같은 key와 **같은 본문**을 씁니다.
 5. 모든 쓰기(제출, operation 추가, finalize, cancel, retry)는 비동기입니다. `202`는 접수되어 큐에 들어갔다는 뜻입니다. 결과는 폴링으로 확인합니다(4장).
@@ -41,7 +41,6 @@
 | 헤더 | 언제 | 값 |
 | --- | --- | --- |
 | `X-Api-Key` | 항상 | 발급받은 key |
-| `X-User-Id` | 항상 | 호출한 사용자(사번). 쓰기는 이 사용자로 기록됩니다(`created_by`) |
 | `X-Project-Id` | 선택 | `^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`, `unscoped`는 안 됨. `POST /executions`에서만 저장됩니다(`context.project_id`). 다른 경로에서는 형식만 보고 무시합니다 |
 | `X-Session-Id` | 선택 | 형식은 같음. `X-Project-Id`가 함께 있어야 합니다(없으면 `400`). 제출할 때만 저장됩니다 |
 | `Content-Type` | POST | `application/json` |
@@ -50,7 +49,7 @@
 
 `Location`은 executor 기준 경로(`/api/v1/executions/{id}`)입니다. 따라가기 전에 `/api/v1/`을 `/api/v1/executor/`로 바꾸거나, 그냥 `execution_id`로 URL을 만듭니다.
 
-key가 이 서비스 자신의 tenant 것이면 `X-User-Id`는 이 서비스의 활성 사용자여야 합니다(아니면 `403 FORBIDDEN`). `X-Project-Id`는 그 사용자가 멤버인 프로젝트, `X-Session-Id`는 그 프로젝트의 세션이어야 합니다(아니면 `404`). 다른 tenant의 key는 형식만 확인합니다.
+key가 이 서비스 자신의 tenant 것이면 그 소유자는 이 서비스의 활성 사용자여야 합니다(아니면 `403 FORBIDDEN`). `X-Project-Id`는 소유자가 멤버인 프로젝트, `X-Session-Id`는 그 프로젝트의 세션이어야 합니다(아니면 `404`). 다른 tenant의 key는 형식만 확인합니다.
 
 ## 3. 조회 범위: 일반키와 마스터키
 
@@ -58,10 +57,10 @@ key는 `standard`(일반키, 기본값) 또는 `master`(마스터키)입니다. 
 
 | | 일반키 | 마스터키 |
 | --- | --- | --- |
-| `GET /executions` | `X-User-Id` 사용자의 실행만 | tenant 전체 |
-| 쿼리 `user_id` | 선택. 보내면 `X-User-Id`와 같아야 하고, 다르면 `403 FORBIDDEN` | 그 사용자 것으로 거릅니다 |
+| `GET /executions` | key 소유자의 실행만 | tenant 전체 |
+| 쿼리 `user_id` | 선택. 보내면 key의 소유자와 같아야 하고, 다르면 `403 FORBIDDEN` | 그 사용자 것으로 거릅니다 |
 | 상세 경로 (`/executions/{id}/…`, `/artifacts/{id}…`) | 남의 실행 → `404` | tenant 안의 모든 실행 |
-| 쓰기 | `X-User-Id`로 | `X-User-Id`로 |
+| 쓰기 | key의 소유자로 | key의 소유자로 (예외 하나: `POST /executions/{id}/cancel`은 같은 tenant의 다른 사용자 실행도 취소) |
 
 - 쿼리 `user_id` 형식이 틀리면 `400 INVALID_IDENTITY`입니다.
 - 쿼리 `tenant_id`는 언제나 버려집니다.
@@ -202,7 +201,7 @@ GET  /executions/{id}            SUCCEEDED / FAILED 까지
 
 | HTTP | `error.code` | 내는 곳 | 원인 | 클라이언트가 할 일 |
 | --- | --- | --- | --- | --- |
-| 400 | `INVALID_IDENTITY` | 게이트웨이 / executor | `X-User-Id` 없음·형식 오류, `X-Project-Id`·`X-Session-Id` 형식 오류, 프로젝트 없는 세션, 쿼리 `user_id` 형식 오류 | 요청을 고침. 재시도 안 함 |
+| 400 | `INVALID_IDENTITY` | 게이트웨이 / executor | `X-Project-Id`·`X-Session-Id` 형식 오류, 프로젝트 없는 세션, 쿼리 `user_id` 형식 오류 | 요청을 고침. 재시도 안 함 |
 | 401 | `LOGIN_REQUIRED` | 게이트웨이 | `X-Api-Key` 없음 | 설정을 고침 |
 | 401 | `INVALID_API_KEY` | 게이트웨이 | 모르거나 폐기된 key | 멈추고 알림 |
 | 403 | `FORBIDDEN` | 게이트웨이 | 모르거나 비활성인 사용자(이 서비스 tenant), 일반키가 남의 `user_id`로 조회 | 재시도 안 함 |
@@ -324,8 +323,8 @@ class ExecutorGateway:
             base_url=os.environ["AGENTIC_BASE_URL"].rstrip("/") + "/api/v1/executor",
             timeout=httpx.Timeout(40.0, connect=5.0),  # gateway waits 30 s upstream
         )
-        self.headers = {"X-Api-Key": os.environ["AGENTIC_API_KEY"],
-                        "X-User-Id": user_id.lower()}
+        # 이 사용자의 key입니다. 누가 호출하는지는 key만으로 정해집니다
+        self.headers = {"X-Api-Key": os.environ["AGENTIC_API_KEY"]}
         if project_id:
             self.headers["X-Project-Id"] = project_id
             if session_id:
@@ -491,7 +490,7 @@ for a in gw.artifacts(eid):
 
 ## 8. 체크리스트 (자주 하는 실수)
 
-- [ ] 조회를 포함한 모든 요청에 `X-User-Id`.
+- [ ] `X-User-Id`를 보내지 않음: 사용자마다 key 하나, 호출자는 key의 소유자.
 - [ ] `idempotency_key`는 본문에, 논리적인 쓰기마다 한 번 만들고, 재시도 때는 같은 본문과 함께 다시 씀.
 - [ ] 본문에 `actor`, `context`, `tenant_id` 없음. `X-Tenant-Id` 없음.
 - [ ] step `sequence`는 operation이 바뀌어도 이어짐(MULTI). 0부터 다시 시작하지 않음.
@@ -500,7 +499,7 @@ for a in gw.artifacts(eid):
 - [ ] `execution.completed` / `FAILED` / `CANCELLED`는 모두 "끝". `state.status`와 `state.reason`을 확인.
 - [ ] 출력은 `/notebook`, 파일은 `/artifacts/{id}/content`에서. `result_ref`는 쓰지 않음.
 - [ ] `Location`은 `/api/v1/` → `/api/v1/executor/`로 바꾼 뒤에만 따라감.
-- [ ] 일반키: `user_id` 필터를 쓰지 않거나, 정확히 자기 `X-User-Id`만.
+- [ ] 일반키: `user_id` 필터를 쓰지 않거나, 정확히 자기 key의 소유자만.
 - [ ] 모르는 응답 필드와 모르는 `event_type`은 무시.
 - [ ] `Range`를 요청하지 않음. 다운로드는 항상 통째로.
 

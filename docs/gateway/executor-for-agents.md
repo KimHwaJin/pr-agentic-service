@@ -1,6 +1,6 @@
 # Executor gateway: guide for coding agents
 
-> **Changed 2026-12-03:** the caller is the owner of the `X-Api-Key` key. `X-User-Id` is optional and, when sent, must be that owner (anyone else is 403). Read `X-User-Id` in the examples below as the key owner's id. Rules: [00-common.md](00-common.md) section 4.
+> **Changed 2026-12-03:** there is no `X-User-Id`. The caller is the owner of the `X-Api-Key` key, set when the key is issued; a service acting for several users holds one key per user. A header still sent is not read. Rules: [00-common.md](00-common.md) section 4.
 
 You are writing a client that runs Python code through the **executor gateway** of pr-agentic-service. This one file is enough to write that client. Read the rules first. Use the TypeScript types at the end (and `openapi/executor-gateway.openapi.json`) as the exact field contract.
 
@@ -13,7 +13,7 @@ You are writing a client that runs Python code through the **executor gateway** 
 ### MUST
 
 1. Send `X-Api-Key: <key>` on every request. Read the key from config or an env var (e.g. `AGENTIC_API_KEY`). Never hard-code it or log it. Keys look like `pas_live_…` on stg/prd and `pas_dev_…` on dev.
-2. Send `X-User-Id: <employee id>` on **every** request, reads included. Use the user your service authenticated, lower case, matching `^[a-z0-9][a-z0-9._-]{0,63}$`. If it is missing or malformed, you get `400 INVALID_IDENTITY`.
+2. Do not send a user header. Who you are is the owner of your key (an employee id, set when the key was issued). To act for another user, use that user's own key; an `X-User-Id` header is not read.
 3. Send `Content-Type: application/json` on every POST.
 4. Generate one `idempotency_key` (a UUID string, 1–255 chars) per logical write **before** the first attempt. Put it in the JSON body (not a header). Reuse the same key **and the same body** on every retry of that write.
 5. Treat every write (submit, add operation, finalize, cancel, retry) as asynchronous. `202` means accepted and queued. Poll for the outcome (section 4).
@@ -39,7 +39,6 @@ You are writing a client that runs Python code through the **executor gateway** 
 | Header | When | Value |
 | --- | --- | --- |
 | `X-Api-Key` | always | the issued key |
-| `X-User-Id` | always | acting user (employee id). Writes are recorded as this user (`created_by`) |
 | `X-Project-Id` | optional | `^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`, not `unscoped`. Stored only on `POST /executions` (into `context.project_id`). Other routes check the format and ignore it |
 | `X-Session-Id` | optional | same format. Needs `X-Project-Id` (otherwise `400`). Stored only on submit |
 | `Content-Type` | POST | `application/json` |
@@ -48,7 +47,7 @@ Response headers you may use: `Content-Type`, `ETag` (artifact content: SHA-256)
 
 `Location` is the executor's own path (`/api/v1/executions/{id}`). Rewrite `/api/v1/` to `/api/v1/executor/` before following it, or simply build the URL from `execution_id`.
 
-If the key belongs to the agentic service's own tenant, `X-User-Id` must be an active user of that service (else `403 FORBIDDEN`). `X-Project-Id` must be a project that user is a member of, and `X-Session-Id` a session of that project (else `404`). Keys of other tenants only get format checks.
+If the key belongs to the agentic service's own tenant, its owner must be an active user of that service (else `403 FORBIDDEN`). `X-Project-Id` must be a project the owner is a member of, and `X-Session-Id` a session of that project (else `404`). Keys of other tenants only get format checks.
 
 ## 3. Read scope: standard key vs master key
 
@@ -56,10 +55,10 @@ A key is `standard` (default) or `master`. The kind changes **only what reads re
 
 | | standard key | master key |
 | --- | --- | --- |
-| `GET /executions` | only the `X-User-Id` user's executions | the whole tenant |
-| query `user_id` | optional; if sent it must equal `X-User-Id`, else `403 FORBIDDEN` | narrows the list to that user |
+| `GET /executions` | only the key owner's executions | the whole tenant |
+| query `user_id` | optional; if sent it must be the key's owner, else `403 FORBIDDEN` | narrows the list to that user |
 | detail routes (`/executions/{id}/…`, `/artifacts/{id}…`) | someone else's execution → `404` | any execution in the tenant |
-| writes | made as `X-User-Id` | made as `X-User-Id` |
+| writes | made as the key's owner | made as the key's owner (the one exception: `POST /executions/{id}/cancel` also stops another user's execution of the same tenant) |
 
 - A malformed `user_id` query returns `400 INVALID_IDENTITY`.
 - The `tenant_id` query is always dropped.
@@ -200,7 +199,7 @@ All errors (from the gateway and from the executor) look like this:
 
 | HTTP | `error.code` | from | cause | what the client does |
 | --- | --- | --- | --- | --- |
-| 400 | `INVALID_IDENTITY` | gateway / executor | `X-User-Id` missing or malformed, bad `X-Project-Id`/`X-Session-Id`, session without project, bad `user_id` query | fix the request; do not retry |
+| 400 | `INVALID_IDENTITY` | gateway / executor | bad `X-Project-Id`/`X-Session-Id`, session without project, bad `user_id` query | fix the request; do not retry |
 | 401 | `LOGIN_REQUIRED` | gateway | no `X-Api-Key` | fix config |
 | 401 | `INVALID_API_KEY` | gateway | unknown or revoked key | stop; report |
 | 403 | `FORBIDDEN` | gateway | unknown or inactive user (the agentic service's tenant), or a standard key with someone else's `user_id` | do not retry |
@@ -320,8 +319,8 @@ class ExecutorGateway:
             base_url=os.environ["AGENTIC_BASE_URL"].rstrip("/") + "/api/v1/executor",
             timeout=httpx.Timeout(40.0, connect=5.0),  # gateway waits 30 s upstream
         )
-        self.headers = {"X-Api-Key": os.environ["AGENTIC_API_KEY"],
-                        "X-User-Id": user_id.lower()}
+        # the key is this user's own: it alone says who is calling
+        self.headers = {"X-Api-Key": os.environ["AGENTIC_API_KEY"]}
         if project_id:
             self.headers["X-Project-Id"] = project_id
             if session_id:
@@ -487,7 +486,7 @@ for a in gw.artifacts(eid):
 
 ## 8. Checklist (common mistakes)
 
-- [ ] `X-User-Id` on every request, reads too.
+- [ ] No `X-User-Id`: one key per user, and the key's owner is the caller.
 - [ ] `idempotency_key` in the body, made once per logical write, reused on retry with the same body.
 - [ ] No `actor`, `context`, `tenant_id` in bodies. No `X-Tenant-Id`.
 - [ ] Step `sequence` continues across operations (MULTI). It does not restart at 0.
@@ -496,7 +495,7 @@ for a in gw.artifacts(eid):
 - [ ] `execution.completed` / `FAILED` / `CANCELLED` are all "done". Check `state.status` and `state.reason`.
 - [ ] Output comes from `/notebook`, files from `/artifacts/{id}/content`. Never from `result_ref`.
 - [ ] Follow `Location` only after rewriting `/api/v1/` → `/api/v1/executor/`.
-- [ ] Standard key: no `user_id` filter, or exactly your `X-User-Id`.
+- [ ] Standard key: no `user_id` filter, or exactly your key's owner.
 - [ ] Ignore unknown response fields and unknown `event_type`s.
 - [ ] Do not ask for `Range`; downloads are whole.
 

@@ -213,9 +213,9 @@ def _caller_headers_together(app: FastAPI) -> None:
     requirement (sent together).
 
     FastAPI lists them as alternatives; Swagger would then send only one.
-    Ours has one today (``X-Api-Key``; ``X-User-Id`` is an optional plain
-    header since keys have owners), so this only keeps a later second
-    scheme from becoming an alternative. Our paths only; other APIs on
+    Ours has one today (``X-Api-Key``; keys have owners, so there is no
+    ``X-User-Id``), so this only keeps a later second scheme from becoming
+    an alternative. Our paths only; other APIs on
     the app are left as they are.
     """
     build = app.openapi

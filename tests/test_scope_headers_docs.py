@@ -61,6 +61,22 @@ def test_sso_only_apis_show_no_caller_headers():
     assert paths["/api/v1/models"]["get"].get("security")
 
 
+def test_no_api_takes_a_user_header():
+    # who a key caller is comes from the key (2026-12-03): X-User-Id is
+    # neither a parameter nor a security scheme anywhere
+    assert not [
+        key for key, names in _headers().items() if "X-User-Id" in names
+    ]
+    app = FastAPI()
+    mount_api(app, Settings())
+    schema = app.openapi()
+    assert set(schema["components"]["securitySchemes"]) == {"X-Api-Key"}
+    for item in schema["paths"].values():
+        for operation in item.values():
+            for requirement in operation.get("security", []):
+                assert set(requirement) == {"X-Api-Key"}
+
+
 def test_every_operation_has_its_own_id():
     # client generators key on operationId; the gateways serve several
     # methods from one function

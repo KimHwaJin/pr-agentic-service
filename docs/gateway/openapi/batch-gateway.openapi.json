@@ -35,7 +35,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -55,7 +55,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -108,18 +108,6 @@
         "security": [
           {
             "X-Api-Key": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ]
       }
@@ -179,20 +167,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Only this user's resources. With X-User-Id it must be the same user (403 otherwise).",
+              "description": "Only this user's resources. A standard key may only name its owner (403 otherwise).",
               "title": "User Id"
             },
             "description": "Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only name the key's owner (anything else is 403)."
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -217,7 +195,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -237,7 +215,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -310,16 +288,6 @@
               "pattern": "^[!-~]+$",
               "title": "Idempotency-Key"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "requestBody": {
@@ -354,7 +322,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -374,7 +342,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -447,16 +415,6 @@
               "format": "uuid",
               "title": "Script Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -481,7 +439,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -501,7 +459,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -594,16 +552,6 @@
               "maxLength": 32,
               "title": "If-Match"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "requestBody": {
@@ -638,7 +586,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -658,7 +606,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -751,16 +699,6 @@
               "maxLength": 32,
               "title": "If-Match"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -778,7 +716,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -798,7 +736,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -900,16 +838,6 @@
               ],
               "title": "Cursor"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -934,7 +862,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -954,7 +882,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1037,16 +965,6 @@
               "pattern": "^[!-~]+$",
               "title": "Idempotency-Key"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "requestBody": {
@@ -1081,7 +999,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1101,7 +1019,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1184,16 +1102,6 @@
               "format": "uuid",
               "title": "Version Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -1218,7 +1126,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1238,7 +1146,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1321,16 +1229,6 @@
               "format": "uuid",
               "title": "Version Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -1356,7 +1254,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1376,7 +1274,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1500,20 +1398,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Only this user's resources. With X-User-Id it must be the same user (403 otherwise).",
+              "description": "Only this user's resources. A standard key may only name its owner (403 otherwise).",
               "title": "User Id"
             },
             "description": "Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only name the key's owner (anything else is 403)."
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -1538,7 +1426,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1558,7 +1446,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1633,16 +1521,6 @@
             }
           },
           {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
-          },
-          {
             "name": "X-Project-Id",
             "in": "header",
             "required": false,
@@ -1685,7 +1563,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1705,7 +1583,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1778,16 +1656,6 @@
               "format": "uuid",
               "title": "Batch Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -1812,7 +1680,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1832,7 +1700,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1925,16 +1793,6 @@
               "maxLength": 32,
               "title": "If-Match"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "requestBody": {
@@ -1969,7 +1827,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1989,7 +1847,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2082,16 +1940,6 @@
               "maxLength": 32,
               "title": "If-Match"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -2109,7 +1957,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2129,7 +1977,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2224,16 +2072,6 @@
               "maxLength": 32,
               "title": "If-Match"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -2258,7 +2096,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2278,7 +2116,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2373,16 +2211,6 @@
               "maxLength": 32,
               "title": "If-Match"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -2407,7 +2235,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2427,7 +2255,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2529,16 +2357,6 @@
               ],
               "title": "Cursor"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -2563,7 +2381,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2583,7 +2401,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2685,16 +2503,6 @@
               ],
               "title": "Cursor"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -2719,7 +2527,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2739,7 +2547,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2822,16 +2630,6 @@
               "pattern": "^[!-~]+$",
               "title": "Idempotency-Key"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "requestBody": {
@@ -2873,7 +2671,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2893,7 +2691,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -2976,16 +2774,6 @@
               "format": "uuid",
               "title": "Run Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -3010,7 +2798,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3030,7 +2818,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3125,16 +2913,6 @@
               "pattern": "^[!-~]+$",
               "title": "Idempotency-Key"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional, and never who the caller is: the caller is the owner of the X-Api-Key key (set when the key is issued). Sent, it must be that owner; anyone else is 403 FORBIDDEN. Standard key: reads cover only the owner's rows. Master key: reads cover the whole tenant. Writes are made by the owner."
           }
         ],
         "responses": {
@@ -3159,7 +2937,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3179,7 +2957,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3319,16 +3097,6 @@
               ],
               "title": "Cursor"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional; the caller is the key's owner. These routes are this service's own: a key of another tenant is 403."
           }
         ],
         "responses": {
@@ -3343,7 +3111,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3363,7 +3131,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3445,16 +3213,6 @@
               "type": "string",
               "title": "Report Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional; the caller is the key's owner. These routes are this service's own: a key of another tenant is 403."
           }
         ],
         "responses": {
@@ -3469,7 +3227,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3489,7 +3247,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3588,16 +3346,6 @@
               ],
               "title": "Types"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional; the caller is the key's owner. These routes are this service's own: a key of another tenant is 403."
           }
         ],
         "responses": {
@@ -3612,7 +3360,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3632,7 +3380,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3731,16 +3479,6 @@
               ],
               "title": "After"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional; the caller is the key's owner. These routes are this service's own: a key of another tenant is 403."
           }
         ],
         "responses": {
@@ -3755,7 +3493,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3775,7 +3513,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3858,16 +3596,6 @@
               "type": "string",
               "title": "Report Id"
             }
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional; the caller is the key's owner. These routes are this service's own: a key of another tenant is 403."
           }
         ],
         "responses": {
@@ -3882,7 +3610,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3902,7 +3630,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {
@@ -3990,16 +3718,6 @@
               "title": "Idempotency-Key"
             },
             "description": "A new value per registration (a UUID); the same value only to retry it. Passed to pr-batch as sent."
-          },
-          {
-            "name": "X-User-Id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
-            },
-            "description": "Optional; the caller is the key's owner. These routes are this service's own: a key of another tenant is 403."
           }
         ],
         "requestBody": {
@@ -4024,7 +3742,7 @@
             }
           },
           "400": {
-            "description": "INVALID_IDENTITY: X-User-Id malformed, X-Project-Id/X-Session-Id malformed, user_id query malformed",
+            "description": "INVALID_IDENTITY: X-Project-Id/X-Session-Id malformed, user_id query malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4044,7 +3762,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN: the key's owner is unknown or inactive, X-User-Id names anyone but the owner, or a standard key names another user in user_id",
+            "description": "FORBIDDEN: the key's owner is unknown or inactive, or a standard key names another user in user_id",
             "content": {
               "application/json": {
                 "schema": {

@@ -44,8 +44,7 @@ key는 이 서비스 관리자에게 요청해 발급받습니다. 원문은 발
 
 key는 **한 사람 것**입니다. 관리자가 key를 발급할 때 소유자(사번)를 정하고, 그 key로 오는 모든 호출은 그 소유자의 호출입니다. 호출자가 사용자를 바꿔 지정할 방법은 없습니다.
 
-- `X-User-Id`는 **보내지 않아도 됩니다.** 신원으로 쓰지 않습니다.
-- 보냈다면 key의 소유자와 같아야 합니다. 다르면 403 `FORBIDDEN`입니다(대문자로 보내도 소문자로 바꿔 비교합니다). 형식이 틀리면 400 `INVALID_IDENTITY`입니다.
+- **`X-User-Id` 헤더는 없습니다.** 보내도 읽지 않으므로, 다른 사번을 넣어도 key의 소유자로 동작합니다.
 - 사용자 여러 명을 대신해 호출하는 서비스는 **사용자마다 key를 발급**받아, 그 사용자의 요청에는 그 사용자의 key를 씁니다.
 - 사람이 아닌 호출은 시스템 계정(`svc-…`)을 소유자로 한 key를 씁니다.
 
@@ -87,12 +86,11 @@ key는 **한 사람 것**입니다. 관리자가 key를 발급할 때 소유자(
 | 헤더 | executor 게이트웨이 | 배치 게이트웨이 |
 | --- | --- | --- |
 | `X-Api-Key` | 필수 | 필수 |
-| `X-User-Id` | 선택. 보내면 key의 소유자와 같아야 함 (4장) | 같음 |
 | `X-Project-Id`, `X-Session-Id` | 선택 (4.3) | `X-Project-Id`만, 배치 등록 때만 |
 | `Content-Type` | 씀 | 씀 |
 | `Idempotency-Key`, `If-Match`, `Accept` | **쓰지 않음** (멱등키는 본문 `idempotency_key`) | 씀 |
 | `Range` | **쓰지 않음** (파일은 항상 전체 200) | 해당 없음 |
-| `X-Tenant-Id`, `Authorization`, `Cookie`, 그 밖 | 무시 | 무시 |
+| `X-User-Id`, `X-Tenant-Id`, `Authorization`, `Cookie`, 그 밖 | 무시 (사용자와 tenant는 key가 정함) | 무시 |
 
 ### 5.2 응답 헤더
 
@@ -129,10 +127,10 @@ key는 **한 사람 것**입니다. 관리자가 key를 발급할 때 소유자(
 
 | HTTP | code | 언제 | 재시도 |
 | --- | --- | --- | --- |
-| 400 | `INVALID_IDENTITY` | `X-User-Id` 형식 오류, `X-Project-Id`·`X-Session-Id` 형식 오류, `X-Session-Id`만 있음, 쿼리 `user_id` 형식 오류 | 아니오 |
+| 400 | `INVALID_IDENTITY` | `X-Project-Id`·`X-Session-Id` 형식 오류, `X-Session-Id`만 있음, 쿼리 `user_id` 형식 오류 | 아니오 |
 | 401 | `LOGIN_REQUIRED` | `X-Api-Key` 없음 | 아니오 |
 | 401 | `INVALID_API_KEY` | 모르는 key, 폐기된 key, 소유자가 없는 옛 key | 아니오 |
-| 403 | `FORBIDDEN` | key의 소유자가 비활성, `X-User-Id`가 소유자와 다름, 일반키가 남의 `user_id`로 조회 | 아니오 |
+| 403 | `FORBIDDEN` | key의 소유자가 비활성, 일반키가 남의 `user_id`로 조회 | 아니오 |
 | 404 | `NOT_FOUND` | 문서에 없는 경로·메서드, (이 서비스 tenant) 멤버가 아닌 프로젝트·남의 세션 | 아니오 |
 | 413 | `TOO_LARGE` | 요청 본문이 32MB 초과 | 아니오 |
 | 502 | `EXECUTOR_UNAVAILABLE` / `BAD_GATEWAY` | executor / pr-batch가 응답하지 않음 | 예, 잠시 뒤 (쓰기는 같은 멱등키로) |

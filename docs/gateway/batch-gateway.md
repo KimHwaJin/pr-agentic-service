@@ -1,10 +1,10 @@
 # 배치 게이트웨이 API (`/api/v1/batch/…`, `/api/v1/batch-reports`)
 
-> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+> **2026-12-03 변경:** `X-User-Id`는 없어졌습니다. 호출자는 `X-Api-Key` key의 소유자(발급할 때 정함)입니다. 헤더를 보내도 읽지 않습니다. 자세한 규칙은 [00-common.md](00-common.md) 4장.
 
 pr-agentic-service를 거쳐 pr-batch를 부르는 API와, 이 서비스가 직접 제공하는 배치 API입니다. pr-batch는 Jupyter 노트북을 올려 두고 일정이나 수동 요청으로 executor에서 실행합니다. 실행 자체는 executor가 하고, pr-batch는 스크립트 보관, 일정, 실행 접수와 추적을 맡습니다.
 
-먼저 [00-common.md](00-common.md)를 읽습니다. 주소, key 종류, `X-User-Id`, 조회 범위, 오류 형식, 넘어가는 헤더는 거기에 있습니다.
+먼저 [00-common.md](00-common.md)를 읽습니다. 주소, key 종류와 소유자, 조회 범위, 오류 형식, 넘어가는 헤더는 거기에 있습니다.
 
 ## 1. 개념
 
@@ -21,8 +21,8 @@ Batch  1──* SkippedWindow (정책 때문에 실행하지 않은 예약 구�
 | Version | 노트북 원본 한 벌. 같은 바이트를 다시 올리면 새로 만들지 않습니다. 비어 있지 않은 코드 셀 하나가 Step 하나가 됩니다 |
 | Batch | 어떤 버전을, 어떤 런타임에서, 언제, 어떤 정책으로 돌릴지. **등록하면 꺼져 있고** `enable`로 켭니다 |
 | Run | 실행 한 번. 수동 실행이나 예약 시각에 생기고 executor Execution 하나와 1:1입니다 |
-| 소유 | 모든 자원은 (tenant, 사용자) 것입니다. tenant는 key, 사용자는 `X-User-Id`입니다. 응답의 `user_id`가 소유자입니다 |
-| 기록 | `created_by`·`updated_by`는 요청의 `X-User-Id`, `created_by_client`·`updated_by_client`는 pr-batch를 부른 key 이름(이 게이트웨이로 오면 `pr-agentic-service`)입니다. 예약 실행·상태 반영처럼 사람이 하지 않은 변경은 둘 다 `null`입니다 |
+| 소유 | 모든 자원은 (tenant, 사용자) 것입니다. tenant도 사용자도 key가 정합니다(사용자는 key의 소유자). 응답의 `user_id`가 소유자입니다 |
+| 기록 | `created_by`·`updated_by`는 요청한 key의 소유자, `created_by_client`·`updated_by_client`는 pr-batch를 부른 key 이름(이 게이트웨이로 오면 `pr-agentic-service`)입니다. 예약 실행·상태 반영처럼 사람이 하지 않은 변경은 둘 다 `null`입니다 |
 
 일반적인 흐름:
 
@@ -80,7 +80,7 @@ Batch  1──* SkippedWindow (정책 때문에 실행하지 않은 예약 구�
 | `X-Project-Id` | 배치 등록(`POST /batches`) 때만 넘어가고 배치에 저장됩니다. 나중에 바꿀 수 없습니다. 이 서비스 tenant key면 멤버인 프로젝트여야 합니다 |
 | `X-Session-Id` | 넘기지 않습니다 |
 | 조회 범위 | 00-common 4.2와 같습니다. 쿼리 `user_id` 필터는 `GET /scripts`, `GET /batches`에서 받습니다 |
-| `GET /runtimes` | 누구에게나 같은 목록입니다. 그래도 `X-User-Id`는 보내야 합니다 |
+| `GET /runtimes` | 누구에게나 같은 목록입니다 |
 | `Location` | pr-batch 기준 경로(`/api/v1/batches/{id}`)입니다. `/api/v1/` → `/api/v1/batch/`로 바꿔 씁니다 |
 | 오류 본문 | pr-batch 오류는 공통 형식 그대로 옵니다. **예외 하나:** 수동 실행이 동시 실행 한도에 걸린 409(아래 5.4)는 RunView 대신 `{"error": {"code": "CONFLICT", …, "context": <RunView>}}`로 옵니다 |
 
@@ -113,7 +113,7 @@ SKIPPED  (정책이 실행하지 않기로 함, 만들어질 때 끝)
 
 ## 5. 경로별 상세 설명
 
-경로는 모두 `/api/v1/batch` 뒤에 붙습니다. 헤더는 `X-Api-Key`, `X-User-Id`(필수)와 3장의 헤더입니다. 필드 전체는 9장 레퍼런스와 10장 스키마에 있습니다.
+경로는 모두 `/api/v1/batch` 뒤에 붙습니다. 헤더는 `X-Api-Key`(필수)와 3장의 헤더입니다. 필드 전체는 9장 레퍼런스와 10장 스키마에 있습니다.
 
 ### 5.1 런타임
 
@@ -220,13 +220,13 @@ BatchView에서 화면·로직에 쓰는 필드: `user_id`(소유자), `enabled`
 - 수동 실행이 동시 실행 한도에 걸리면 pr-batch는 409와 함께 `status: "SKIPPED"`, `skip_reason: "SKIPPED_CAPACITY"`인 RunView를 돌려줍니다. **이 게이트웨이에서는 이것이 `{"error": {"code": "CONFLICT", "message": "pr-batch refused the request.", "details": [], "context": {<RunView 필드>}}}`로 옵니다.** `error.context.skip_reason`으로 구분합니다.
 - RunView 주요 필드: `id`, `user_id`(소유자), `status`, `skip_reason`, `failure_type`, `cancel_requested`, `trigger`(`MANUAL`·`SCHEDULED`), `scheduled_for`, `execution_id`, `notebook_status`, `result.notebook_artifact_id`, `completed_at`.
 - `failure_type`은 실행이 `FAILED`일 때만 값이 있습니다. 실패한 execution의 executor `state.reason.code`(예: `TOOL_ERROR`, 목록은 [executor-gateway.md](executor-gateway.md))이거나, pr-batch가 직접 넣는 `SUBMIT_REJECTED`(executor가 제출을 거절함) 또는 `ABANDONED`(executor와 24시간 동안 통신하지 못함)입니다.
-- 실행 결과 파일은 pr-batch가 주지 않습니다. `COMPLETED`면 `result.notebook_artifact_id`를 executor 게이트웨이에서 받습니다: `GET /api/v1/executor/artifacts/{notebook_artifact_id}/content`(같은 key, 같은 `X-User-Id`). 실행 상세는 `GET /api/v1/executor/executions/{execution_id}`입니다.
+- 실행 결과 파일은 pr-batch가 주지 않습니다. `COMPLETED`면 `result.notebook_artifact_id`를 executor 게이트웨이에서 받습니다: `GET /api/v1/executor/artifacts/{notebook_artifact_id}/content`(같은 key). 실행 상세는 `GET /api/v1/executor/executions/{execution_id}`입니다.
 
 ### 5.5 세션 노트북을 배치 스크립트로 (이 서비스의 API)
 
 `POST /api/v1/batch/scripts/from-notebook` `{"artifact_id": "<executor NOTEBOOK artifact>", "name"?: "…"}` → 201 ScriptView(pr-batch 응답 그대로).
 
-- 이 서비스의 채팅 세션이 만든 노트북을 `NOTEBOOK` 스크립트로 올립니다. 그 아티팩트를 볼 수 있는 **이 서비스 tenant 사용자**만 됩니다(`X-User-Id`가 이 서비스의 활성 사용자).
+- 이 서비스의 채팅 세션이 만든 노트북을 `NOTEBOOK` 스크립트로 올립니다. 그 아티팩트를 볼 수 있는 **이 서비스 tenant 사용자**만 됩니다(이 서비스 tenant key이고 그 소유자가 활성 사용자).
 - 스크립트는 **호출자의 tenant**에 등록됩니다(key 호출자는 key의 tenant, 화면 사용자는 이 서비스 tenant). 다른 tenant key로 올린 스크립트는 그 key로 `POST /batch/batches`에 바로 쓸 수 있습니다.
 - 노트북이 아닌 아티팩트는 422입니다.
 - `Idempotency-Key` 헤더가 **필수**입니다(없거나 형식이 틀리면 422 `INVALID_BODY`). 형식과 뜻은 pr-batch의 다른 쓰기와 같고, 그대로 pr-batch의 스크립트 생성에 넘어갑니다. 키는 등록 한 번을 가리키므로, 같은 노트북을 다시 등록할 때(스크립트를 지운 뒤, 또는 다른 이름으로)는 새 키를 씁니다. 새 스크립트가 만들어집니다.
@@ -234,7 +234,7 @@ BatchView에서 화면·로직에 쓰는 필드: `user_id`(소유자), `enabled`
 
 ### 5.6 배치 리포트 (이 서비스의 API)
 
-배치 run이 `COMPLETED`(executor `SUCCEEDED`)가 되면 이 서비스가 리포트 작업을 만들어 에이전트로 결과를 분석하고, 리포트를 executor 아티팩트로 저장해 실행 노트북 끝에 붙입니다. 실패한 run은 리포트가 없습니다. **이 서비스 tenant의 배치만** 대상이고, 소유자(실행의 `context.user_id`) 것만 보입니다. key 호출자는 `X-User-Id`가 이 서비스의 활성 사용자여야 합니다.
+배치 run이 `COMPLETED`(executor `SUCCEEDED`)가 되면 이 서비스가 리포트 작업을 만들어 에이전트로 결과를 분석하고, 리포트를 executor 아티팩트로 저장해 실행 노트북 끝에 붙입니다. 실패한 run은 리포트가 없습니다. **이 서비스 tenant의 배치만** 대상이고, 소유자(실행의 `context.user_id`) 것만 보입니다. key 호출자는 key의 소유자가 이 서비스의 활성 사용자여야 합니다.
 
 | 경로 (`/api/v1` 뒤) | 설명 |
 | --- | --- |
@@ -251,7 +251,6 @@ BatchView에서 화면·로직에 쓰는 필드: `user_id`(소유자), `enabled`
 ```http
 POST /api/v1/batch/scripts
 X-Api-Key: pas_live_xxxxxxxx
-X-User-Id: e12345
 Idempotency-Key: 1b6c2f0e-…
 Content-Type: multipart/form-data; boundary=…
 
@@ -261,7 +260,6 @@ Content-Type: multipart/form-data; boundary=…
 ```http
 POST /api/v1/batch/batches
 X-Api-Key: pas_live_xxxxxxxx
-X-User-Id: e12345
 X-Project-Id: project-100
 Idempotency-Key: 8d1f…
 Content-Type: application/json
@@ -283,7 +281,6 @@ Idempotency-Key: 4a0e…                        → 200, enabled: true, ETag: "2
 ```http
 GET /api/v1/batch/batches?user_id=e20000
 X-Api-Key: pas_live_master…
-X-User-Id: e12345
 ```
 
 ## 7. 오류 코드
@@ -292,8 +289,8 @@ X-User-Id: e12345
 
 | HTTP | code | 뜻 | 재시도 |
 | --- | --- | --- | --- |
-| 400 | `INVALID_IDENTITY` | `X-User-Id`·`user_id` 형식 오류 | 아니오 |
-| 403 | `FORBIDDEN` | `user_id`가 `X-User-Id`와 다름 | 아니오 |
+| 400 | `INVALID_IDENTITY` | `user_id` 형식 오류 | 아니오 |
+| 403 | `FORBIDDEN` | 일반키의 `user_id`가 key의 소유자와 다름, 다른 tenant key | 아니오 |
 | 404 | `NOT_FOUND` | 없음, 다른 tenant·(일반키) 다른 사용자, 삭제됨 | 아니오 |
 | 409 | `IDEMPOTENCY_CONFLICT` | 같은 키에 다른 본문 | 새 키로 |
 | 409 | `REVISION_CONFLICT` | `If-Match`가 현재 revision과 다름 (`details[0].context`: `expected`, `current`) | GET 뒤 새 `ETag`와 **새 키**로 |
@@ -312,11 +309,11 @@ X-User-Id: e12345
 - **`Location`은 pr-batch 기준 경로:** `/api/v1/` → `/api/v1/batch/`로 바꿔 씁니다.
 - **수동 실행 409의 모양:** 5.4의 `CONFLICT` 형태로 옵니다.
 - **`Content-Disposition` 미전달:** 버전 원본(`…/content`)을 저장할 파일 이름은 VersionView의 이름으로 정합니다.
-- **배치 리포트와 from-notebook은 이 서비스 tenant 사용자만:** 다른 tenant key는 `X-User-Id`가 이 서비스 사용자가 아니면 403입니다.
+- **배치 리포트와 from-notebook은 이 서비스 tenant 사용자만:** 다른 tenant key는 403입니다.
 
 ## 9. 레퍼런스: 경로별 파라미터와 응답
 
-`X-Api-Key`, `X-User-Id`(필수), `X-Project-Id`(배치 등록만)는 표에서 뺐습니다. 모든 경로는 00-common 6.1의 게이트웨이 오류와 422를 낼 수 있습니다.
+`X-Api-Key`(필수), `X-Project-Id`(배치 등록만)는 표에서 뺐습니다. 모든 경로는 00-common 6.1의 게이트웨이 오류와 422를 낼 수 있습니다.
 
 <!-- gen:begin endpoints -->
 #### `GET /api/v1/batch/runtimes`
@@ -333,7 +330,7 @@ List Scripts
 | --- | --- | --- | --- | --- | --- | --- |
 | query | `limit` | integer |  | `50` | ≥ 1, ≤ 100 |  |
 | query | `cursor` | string \| null |  |  | 길이 ≤ 1024 |  |
-| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only repeat X-User-Id (anything else is 403). |
+| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only name the key's owner (anything else is 403). |
 
 - 응답 `200` (`application/json`): [ScriptPage](#schema-scriptpage)
 
@@ -438,7 +435,7 @@ List Batches
 | query | `limit` | integer |  | `50` | ≥ 1, ≤ 100 |  |
 | query | `cursor` | string \| null |  |  | 길이 ≤ 1024 |  |
 | query | `script_id` | string (uuid) \| null |  |  |  |  |
-| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only repeat X-User-Id (anything else is 403). |
+| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only name the key's owner (anything else is 403). |
 
 - 응답 `200` (`application/json`): [BatchPage](#schema-batchpage)
 

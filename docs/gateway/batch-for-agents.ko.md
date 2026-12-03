@@ -1,6 +1,6 @@
 # 배치 게이트웨이: 코딩 에이전트용 가이드
 
-> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+> **2026-12-03 변경:** `X-User-Id`는 없어졌습니다. 호출자는 `X-Api-Key` key의 소유자(발급할 때 정함)이고, 사용자 여러 명을 대신하는 서비스는 사용자마다 key를 씁니다. 헤더를 보내도 읽지 않습니다. 자세한 규칙은 [00-common.md](00-common.md) 4장.
 
 이 문서는 pr-agentic-service의 **배치 게이트웨이**로 Jupyter 노트북을 올리고, 예약(또는 수동)으로 실행하는 클라이언트를 만들 때 씁니다. 클라이언트를 만드는 데 이 파일 하나면 됩니다. 규칙을 먼저 읽고, 필드 계약은 끝의 TypeScript 타입(과 `openapi/batch-gateway.openapi.json`)을 그대로 따릅니다.
 
@@ -19,7 +19,7 @@
 ### MUST (반드시)
 
 1. 모든 요청에 `X-Api-Key: <key>`를 보냅니다. 설정이나 환경 변수(예: `AGENTIC_API_KEY`)에서 읽습니다. 코드에 넣거나 로그에 남기지 않습니다.
-2. 조회를 포함한 **모든** 요청에 `X-User-Id: <사번>`을 보냅니다. 소문자로, `^[a-z0-9][a-z0-9._-]{0,63}$` 형식입니다. 없거나 형식이 틀리면 `400 INVALID_IDENTITY`입니다. 모든 스크립트·배치·실행은 (key의 tenant, 이 사용자) 것입니다.
+2. 사용자 헤더를 보내지 않습니다. 호출자는 key의 소유자(발급할 때 정한 사번)이고, `X-User-Id` 헤더는 읽지 않습니다. 모든 스크립트·배치·실행은 (key의 tenant, key의 소유자) 것입니다.
 3. `/api/v1/batch/…`의 모든 POST, PATCH, DELETE에 `Idempotency-Key` **헤더**를 보냅니다(1~255자, ASCII, 공백 없음. UUID를 씁니다).
    - 논리적인 쓰기마다 첫 시도 전에 한 번 만듭니다.
    - 재시도 때는 같은 본문과 함께 다시 씁니다.
@@ -36,7 +36,7 @@
 
 ### MUST NOT (하지 않음)
 
-1. 모르는 필드를 보내지 않습니다. JSON 본문은 `422 VALIDATION_ERROR`로 거절합니다. 본문에 `tenant_id`, `user_id`, `owner_id`, `actor`를 넣지 않습니다. 소유자는 언제나 `X-User-Id`입니다.
+1. 모르는 필드를 보내지 않습니다. JSON 본문은 `422 VALIDATION_ERROR`로 거절합니다. 본문에 `tenant_id`, `user_id`, `owner_id`, `actor`를 넣지 않습니다. 소유자는 언제나 key의 소유자입니다.
 2. `X-Tenant-Id`를 보내지 않습니다. key가 tenant를 정하므로 무시됩니다.
 3. pr-batch나 executor를 직접 부르지 않습니다. 이 게이트웨이들만 씁니다.
 4. 같은 `Idempotency-Key`를 다른 본문에 다시 쓰지 않습니다(`409 IDEMPOTENCY_CONFLICT`). `409 REVISION_CONFLICT` 뒤에도 다시 쓰지 않습니다. 새 ETag를 받고 **새** key를 씁니다.
@@ -49,7 +49,6 @@
 | 헤더 | 언제 | 값 |
 | --- | --- | --- |
 | `X-Api-Key` | 항상 | 발급받은 key |
-| `X-User-Id` | 항상 | 호출한 사용자. 만드는 것의 소유자 |
 | `Idempotency-Key` | `/api/v1/batch/` 아래 POST, PATCH, DELETE | 논리적인 쓰기마다 UUID. pr-batch가 7일 보관 |
 | `If-Match` | 스크립트 이름 변경·삭제, 배치 수정·삭제·켜기·끄기 | ETag, 따옴표 포함 |
 | `X-Project-Id` | 선택, `POST /batches`만 | 배치에 저장되고 바뀌지 않습니다. 이 서비스 자신의 tenant면 사용자가 멤버인 프로젝트여야 합니다 |
@@ -64,12 +63,12 @@
 
 | | 일반키 | 마스터키 |
 | --- | --- | --- |
-| `GET /scripts`, `GET /batches` | `X-User-Id` 사용자 것만 | tenant 전체 |
-| 쿼리 `user_id` | 선택. `X-User-Id`와 같아야 하고, 다르면 `403 FORBIDDEN` | 그 사용자 것으로 거릅니다 |
+| `GET /scripts`, `GET /batches` | key 소유자 것만 | tenant 전체 |
+| 쿼리 `user_id` | 선택. key의 소유자와 같아야 하고, 다르면 `403 FORBIDDEN` | 그 사용자 것으로 거릅니다 |
 | 상세 경로 | 남의 것 → `404` | tenant 안의 모든 것 |
-| 쓰기 | `X-User-Id`로 | `X-User-Id`로 |
+| 쓰기 | key의 소유자로 | key의 소유자로 |
 
-쿼리 `user_id` 형식이 틀리면 `400 INVALID_IDENTITY`입니다. 모든 Script, Version, Batch, Run에는 `user_id`(소유자, Version에는 없음), `created_by`/`updated_by`(변경한 `X-User-Id`), `created_by_client`/`updated_by_client`(호출한 key 이름, 이 게이트웨이로 오면 `pr-agentic-service`)가 있습니다. 예약 실행이나 상태 반영처럼 사람이 하지 않은 변경은 둘 다 `null`입니다. `GET /runtimes`는 누구에게나 같은 목록이지만 `X-User-Id`는 보내야 합니다.
+쿼리 `user_id` 형식이 틀리면 `400 INVALID_IDENTITY`입니다. 모든 Script, Version, Batch, Run에는 `user_id`(소유자, Version에는 없음), `created_by`/`updated_by`(변경한 key의 소유자), `created_by_client`/`updated_by_client`(호출한 key 이름, 이 게이트웨이로 오면 `pr-agentic-service`)가 있습니다. 예약 실행이나 상태 반영처럼 사람이 하지 않은 변경은 둘 다 `null`입니다. `GET /runtimes`는 누구에게나 같은 목록입니다.
 
 ## 4. 흐름
 
@@ -189,7 +188,7 @@ SKIPPED                                       (정책이 실행하지 않기로 
   - QUEUED나 RUNNING run이면 `202`와 `cancel_requested: true`, 그리고 **같은** 상태가 옵니다. `CANCELLED`까지 폴링합니다.
   - 끝난 run은 `409 NOT_CANCELLABLE`입니다.
 - `notebook_status`는 run이 끝난 뒤에만 읽습니다.
-- 결과 노트북: run이 `COMPLETED`면 `result.notebook_artifact_id`를 executor 게이트웨이에서 `GET /api/v1/executor/artifacts/{notebook_artifact_id}/content`로 받습니다. key와 `X-User-Id`는 같은 값을 씁니다.
+- 결과 노트북: run이 `COMPLETED`면 `result.notebook_artifact_id`를 executor 게이트웨이에서 `GET /api/v1/executor/artifacts/{notebook_artifact_id}/content`로 받습니다. 같은 key를 씁니다.
 - 실행 상세는 `GET /api/v1/executor/executions/{execution_id}`입니다. 노트북과 셀 경로는 `executor-for-agents.ko.md`를 봅니다.
 - 쓰게 될 RunView 필드: `id`, `batch_id`, `user_id`(소유자), `status`, `skip_reason`, `failure_type`, `cancel_requested`, `trigger`(`MANUAL` 또는 `SCHEDULED`), `scheduled_for`, `execution_id`, `notebook_status`, `result.notebook_artifact_id`, `last_error`, `completed_at`.
 - `failure_type`은 실행이 `FAILED`일 때만 값이 있습니다. 실패한 execution의 executor `state.reason.code`(예: `TOOL_ERROR`, 목록은 `executor-for-agents.ko.md`)이거나, pr-batch가 직접 넣는 `SUBMIT_REJECTED`(executor가 제출을 거절함) 또는 `ABANDONED`(executor와 24시간 동안 통신하지 못함)입니다. 모르는 값은 `last_error`와 함께 그대로 보여 줍니다.
@@ -198,14 +197,14 @@ SKIPPED                                       (정책이 실행하지 않기로 
 ### 4.5 채팅 노트북을 스크립트로 (이 서비스의 경로)
 
 - `POST /api/v1/batch/scripts/from-notebook`에 `{"artifact_id": "<executor NOTEBOOK 아티팩트 id>", "name"?: "…"}`를 보냅니다. `201 ScriptView`가 옵니다.
-- 이 서비스 자신의 tenant key만 쓸 수 있고, `X-User-Id`는 그 아티팩트를 볼 수 있는 활성 사용자여야 합니다.
+- 이 서비스 자신의 tenant key만 쓸 수 있고, 그 소유자가 그 아티팩트를 볼 수 있는 활성 사용자여야 합니다.
 - 노트북이 아닌 아티팩트는 422입니다.
 - `Idempotency-Key` 헤더를 보냅니다(다른 쓰기와 같은 규칙). 그대로 pr-batch에 전달되고, 스크립트 업로드(`POST /scripts`)와 같은 키 공간을 씁니다.
 - 키는 등록 한 번을 가리킵니다. 같은 노트북을 다시 등록할 때(스크립트를 지운 뒤, 또는 다른 이름으로)는 새 key를 씁니다. 새 스크립트가 만들어집니다.
 
 ### 4.6 배치 리포트 (이 서비스의 경로)
 
-이 서비스 tenant의 배치 run이 성공하면, 서비스가 분석 리포트를 쓰고 executor 아티팩트로 저장해 run 노트북 끝에 붙입니다. 실패한 run은 리포트가 없습니다. 소유자(실행의 `context.user_id`)만 자기 리포트를 보고, `X-User-Id`는 이 서비스의 활성 사용자여야 합니다.
+이 서비스 tenant의 배치 run이 성공하면, 서비스가 분석 리포트를 쓰고 executor 아티팩트로 저장해 run 노트북 끝에 붙입니다. 실패한 run은 리포트가 없습니다. 소유자(실행의 `context.user_id`)만 자기 리포트를 보고, key의 소유자는 이 서비스의 활성 사용자여야 합니다.
 
 | 경로 | 내용 |
 | --- | --- |
@@ -236,7 +235,7 @@ SKIPPED                                       (정책이 실행하지 않기로 
 
 | HTTP | `error.code` | 원인 | 클라이언트가 할 일 |
 | --- | --- | --- | --- |
-| 400 | `INVALID_IDENTITY` | `X-User-Id`나 `user_id` 없음·형식 오류 | 고침. 재시도 안 함 |
+| 400 | `INVALID_IDENTITY` | `user_id` 형식 오류 | 고침. 재시도 안 함 |
 | 401 | `LOGIN_REQUIRED`, `INVALID_API_KEY` | key 없음, 모르거나 폐기된 key | 설정을 고침. 멈춤 |
 | 403 | `FORBIDDEN` | 모르거나 비활성인 사용자(이 서비스 tenant), 일반키가 남의 `user_id`로 조회, 다른 tenant 사용자의 이 서비스 경로 호출 | 재시도 안 함 |
 | 404 | `NOT_FOUND` | 목록에 없는 경로. 없음, 삭제됨, 다른 tenant, (일반키) 다른 사용자 | 경로나 id 확인 |
@@ -325,7 +324,7 @@ class BatchGateway:
     def __init__(self, user_id: str):
         self.http = httpx.Client(base_url=os.environ["AGENTIC_BASE_URL"].rstrip("/"),
                                  timeout=httpx.Timeout(70.0, connect=5.0))  # gateway waits 60 s
-        self.base = {"X-Api-Key": os.environ["AGENTIC_API_KEY"], "X-User-Id": user_id.lower()}
+        self.base = {"X-Api-Key": os.environ["AGENTIC_API_KEY"]}  # 이 사용자의 key
 
     def _call(self, method: str, path: str, *, write: bool = False,
               etag: str | None = None, headers: dict | None = None, **kw) -> httpx.Response:
@@ -470,7 +469,7 @@ gw.update(batch["id"], {"script_version_number": None})    # re-pin to latest; s
 
 ## 8. 체크리스트 (자주 하는 실수)
 
-- [ ] 조회를 포함한 모든 요청에 `X-User-Id`.
+- [ ] `X-User-Id`를 보내지 않음: 사용자마다 key 하나, 호출자는 key의 소유자.
 - [ ] `/api/v1/batch/` 아래 모든 POST, PATCH, DELETE에 `Idempotency-Key` 헤더. 재시도는 같은 key, `REVISION_CONFLICT` 뒤에는 새 key.
 - [ ] `If-Match`는 따옴표 포함, 가장 최근 GET이나 쓰기 응답 값.
 - [ ] `runtime`은 `GET /runtimes`에서 그대로 복사.
@@ -480,7 +479,7 @@ gw.update(batch["id"], {"script_version_number": None})    # re-pin to latest; s
 - [ ] run 폴링은 5초 이상 간격. `SKIPPED`도 종료 상태.
 - [ ] 결과 노트북은 executor 게이트웨이에서: `/api/v1/executor/artifacts/{notebook_artifact_id}/content`.
 - [ ] `Location`은 `/api/v1/` → `/api/v1/batch/`로 바꾼 뒤에만 따라감.
-- [ ] 일반키: `user_id` 필터를 쓰지 않거나, 정확히 자기 `X-User-Id`만.
+- [ ] 일반키: `user_id` 필터를 쓰지 않거나, 정확히 자기 key의 소유자만.
 - [ ] 모르는 응답 필드와 모르는 이벤트 종류는 무시.
 
 ## 9. 타입

@@ -26,11 +26,11 @@
 | 헤더 | 규칙 |
 | --- | --- |
 | `X-Api-Key` | 시스템 화면 "API 키"에서 발급(`pas_live_…`, 로컬·dev `pas_dev_…`). 모르는·폐기된 key는 401 `INVALID_API_KEY` |
-| `X-User-Id` | **선택. 신원으로 쓰지 않습니다.** 사용자는 key의 소유자(발급할 때 정한 사번)입니다. 보냈다면 소유자와 같아야 하고(우리 tenant는 `users.id` 또는 사번), 다르면 403 `FORBIDDEN`, 형식 오류는 400 `INVALID_IDENTITY`. 소유자가 미등록·비활성이면 403. 소유자가 없는 옛 key는 401 `INVALID_API_KEY` |
+| 사용자 | 헤더로 보내지 않습니다. 사용자는 언제나 key의 소유자(발급할 때 정한 사번)이고, `X-User-Id`는 없습니다(보내도 읽지 않음, 2026-12-03). 소유자가 미등록·비활성이면 403 `FORBIDDEN`. 소유자가 없는 옛 key는 401 `INVALID_API_KEY` |
 | key의 tenant | 우리 tenant key만 이 서비스의 API(프로젝트·세션·run·메모리·아티팩트·배치 리포트 등)를 부를 수 있습니다. 다른 tenant key는 executor·배치 게이트웨이만 쓸 수 있고 그 밖은 403 `FORBIDDEN`입니다(`/models`, `/catalog` 조회 제외) |
 | `X-Project-Id`, `X-Session-Id` | 선택. 경로의 프로젝트·세션과 다르면 400. executor 입구에서는 그 호출자의 tenant가 우리면 멤버십을 확인하고, 다른 tenant면 형식만 봅니다 |
 
-Swagger(`/docs`)에서는 Authorize 버튼에 `X-Api-Key`가 있고, 각 API에 `X-User-Id`(선택)·`X-Project-Id`·`X-Session-Id` 입력칸이 있습니다. 같은 브라우저에 SSO 로그인 쿠키가 있으면 쿠키가 우선이라 헤더는 무시됩니다. 관리자 API(`/admin/...`)는 key로 부를 수 없습니다(403). key 요청은 감사 로그(`api_service.audit`)에 남습니다.
+Swagger(`/docs`)에서는 Authorize 버튼에 `X-Api-Key`가 있고, 각 API에 `X-Project-Id`·`X-Session-Id` 입력칸이 있습니다(`X-User-Id` 칸은 없습니다). 같은 브라우저에 SSO 로그인 쿠키가 있으면 쿠키가 우선이라 헤더는 무시됩니다. 관리자 API(`/admin/...`)는 key로 부를 수 없습니다(403). key 요청은 감사 로그(`api_service.audit`)에 남습니다.
 
 관리자용: `GET /api/v1/admin/api-clients`, `POST /api/v1/admin/api-clients` `{name, tenant, user_id, kind?, own_tenant?, description?}` (`user_id`: key의 소유자. 우리 tenant는 활성 사용자의 `users.id` 또는 사번, 다른 tenant는 사번 또는 `svc-…`. 아니면 422. `kind`: `standard` 일반키(기본, 게이트웨이 조회가 소유자 것만) | `master` 마스터키(게이트웨이 조회가 그 tenant 전체, 다른 사용자의 실행 취소 가능)) → `{client, api_key}`(key 원문은 이때 한 번만, 바로 active), `POST /api/v1/admin/api-clients/{id}/reissue` → `{client, api_key}`(같은 이름·tenant·소유자·종류로 새 key, 이전 key는 바로 끊김, 폐기된 key와 소유자가 없는 옛 key는 409), `POST /api/v1/admin/api-clients/{id}/revoke`, `POST /api/v1/admin/api-clients/tenants/{tenant}/revoke` → `{tenant, revoked}`. `tenant`는 필수이고, 우리 tenant로 발급하려면 `own_tenant: true`가 필요합니다(없으면 422).
 
@@ -57,7 +57,7 @@ Swagger(`/docs`)에서는 Authorize 버튼에 `X-Api-Key`가 있고, 각 API에 
 | --- | --- | --- | --- |
 | `LOGIN_REQUIRED` | 401 | 로그인 필요 | (로그인으로 이동) |
 | `INVALID_API_KEY` | 401 | 모르는 API key | API key를 확인하세요. |
-| `INVALID_IDENTITY` | 400 | `X-User-Id`가 없거나 형식 오류 | 사용자 정보가 없습니다. |
+| `INVALID_IDENTITY` | 400 | `X-Project-Id`·`X-Session-Id`·쿼리 `user_id` 형식 오류 | 사용자 정보가 없습니다. |
 | `FORBIDDEN` | 403 | 권한 없음(작성자·관리자 전용 등) | 권한이 없습니다. |
 | `NOT_FOUND` | 404 | 없거나 볼 수 없는 대상 | 찾을 수 없습니다. |
 | `CONFLICT` | 409 | 다른 곳에서 먼저 바뀜(버전 충돌), 진행 중인 대화가 있어 삭제 불가 등 | 다른 곳에서 바뀌었습니다. 새로 불러오세요. |
@@ -233,7 +233,7 @@ runtime·maintenance·event-streams 경로는 executor 운영 key(`EXECUTOR_ADMI
 | GET·POST | `/executions/{id}/artifacts` |
 | GET | `/artifacts/{id}`, `/artifacts/{id}/content` |
 
-우리가 `X-Api-Key`(우리 executor key), `X-User-Id`, `X-Tenant-Id`(그 호출자의 tenant)를 다시 만들어 붙입니다. `X-User-Id`는 조회·쓰기 모두 필수입니다(없으면 400). 조회 범위는 key 종류로 정해집니다. 일반키는 `X-User-Id` 사용자 것만 보이고(`?user_id=`에 다른 값이면 403), 마스터키는 tenant 전체가 보이고 `?user_id=`로 거릅니다. 전체 규칙과 경로별 스펙은 [게이트웨이 문서](gateway/README.md)를 봅니다. 운영 경로, attempts, diagnostics는 404. 이벤트는 중계하지 않습니다(`executor.events.<tenant>`를 읽거나 `/events`를 폴링).
+우리가 `X-Api-Key`(우리 executor key), `X-User-Id`, `X-Tenant-Id`(그 호출자의 tenant)를 다시 만들어 붙입니다. 우리가 붙이는 `X-User-Id`는 key의 소유자입니다(호출자는 보내지 않고, 보내도 읽지 않습니다). 조회 범위는 key 종류로 정해집니다. 일반키는 소유자 것만 보이고(`?user_id=`에 다른 값이면 403), 마스터키는 tenant 전체가 보이고 `?user_id=`로 거릅니다. 전체 규칙과 경로별 스펙은 [게이트웨이 문서](gateway/README.md)를 봅니다. 운영 경로, attempts, diagnostics는 404. 이벤트는 중계하지 않습니다(`executor.events.<tenant>`를 읽거나 `/events`를 폴링).
 
 executor가 응답하지 않으면 502 `EXECUTOR_UNAVAILABLE`, 시간 초과는 504 `EXECUTOR_TIMEOUT`입니다.
 

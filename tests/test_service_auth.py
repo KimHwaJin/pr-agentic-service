@@ -138,25 +138,18 @@ def test_key_caller_is_the_owner_of_its_key():
     assert request.state.caller_user_id == USER
 
 
-@pytest.mark.parametrize("named", [USER.upper(), "E1"])
-def test_user_header_may_only_repeat_the_owner(named):
-    # users.id or the owner's employee id, in any case
-    _, user = _authenticate(
-        _Db([_client()], [_user()]), {"X-Api-Key": KEY, "X-User-Id": named}
-    )
-    assert user.id == USER
-
-
-def test_user_header_naming_anyone_else_is_refused():
+@pytest.mark.parametrize("sent", [USER, "e2", "Bad Id", "a" * 65])
+def test_a_user_header_is_not_read(sent):
+    # there is no X-User-Id on our API: whatever a caller still sends,
+    # even another user's id, the request is the key owner's
     other = User(
         id="e2", employee_id="E2", name="n", role="user", is_active=True
     )
-    with pytest.raises(ApiError) as err:
-        _authenticate(
-            _Db([_client()], [_user(), other]),
-            {"X-Api-Key": KEY, "X-User-Id": "e2"},
-        )
-    assert (err.value.status, err.value.code) == (403, "FORBIDDEN")
+    _, user = _authenticate(
+        _Db([_client()], [_user(), other]),
+        {"X-Api-Key": KEY, "X-User-Id": sent},
+    )
+    assert user.id == USER
 
 
 @pytest.mark.parametrize("status", ["pending", "revoked"])
@@ -179,16 +172,6 @@ def test_a_key_without_an_owner_is_refused():
     with pytest.raises(ApiError) as err:
         _authenticate(db, {"X-Api-Key": KEY, "X-User-Id": USER})
     assert (err.value.status, err.value.code) == (401, "invalid_api_key")
-
-
-@pytest.mark.parametrize("user_id", ["Bad Id", "-x", "a" * 65])
-def test_user_header_is_checked_for_form(user_id):
-    with pytest.raises(ApiError) as err:
-        _authenticate(
-            _Db([_client()], [_user()]),
-            {"X-Api-Key": KEY, "X-User-Id": user_id},
-        )
-    assert (err.value.status, err.value.code) == (400, "INVALID_IDENTITY")
 
 
 @pytest.mark.parametrize("users", [[], [_user(active=False)]])
@@ -219,11 +202,13 @@ def test_another_tenants_key_works_on_the_gateways_as_its_owner():
     )
     assert (caller.tenant, user_id, user) == ("partner", "their.user-7", None)
     assert request.state.caller_user_id == "their.user-7"
-    # it cannot say it is someone else of its tenant
+    # it cannot say it is someone else of its tenant: the header is not read
     spoof = _request({"X-Api-Key": KEY, "X-User-Id": "their.user-8"})
-    with pytest.raises(ApiError) as err:
-        asyncio.run(deps.key_identity(spoof, services, gateway=True))
-    assert (err.value.status, err.value.code) == (403, "FORBIDDEN")
+    _, user_id, _ = asyncio.run(
+        deps.key_identity(spoof, services, gateway=True)
+    )
+    assert user_id == "their.user-7"
+    assert spoof.state.caller_user_id == "their.user-7"
 
 
 def test_outside_owners_we_deactivated_are_refused():

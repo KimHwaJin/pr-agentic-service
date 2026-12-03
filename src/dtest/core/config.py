@@ -207,11 +207,11 @@ class Settings(BaseSettings):
     dev_employee_id: str = "dev0001"
     dev_employee_name: str = "개발자"
     admin_employee_ids: list[str] = []
-    # X-User-Id of a key caller of another tenant is an SSO employee id
-    # (2026-11-01); it is sent on to the executor and pr-batch as is.
-    # A regex for it (lowercased, full match; empty: the X-User-Id form
-    # only). Ids starting with SERVICE_USER_PREFIX name a system account
-    # and pass without it.
+    # The owner of a key of another tenant is an SSO employee id
+    # (2026-11-01); it is sent on to the executor and pr-batch as their
+    # X-User-Id. A regex for it, checked when the key is issued
+    # (lowercased, full match; empty: the user id form only). Ids starting
+    # with SERVICE_USER_PREFIX name a system account and pass without it.
     employee_id_pattern: str = ""
     service_user_prefix: str = "svc-"
 
@@ -236,8 +236,8 @@ class Settings(BaseSettings):
     embedding_send_dimensions: bool = False
 
     # Service-to-service auth (docs/specs/service-auth.md): callers other
-    # than the browser always send X-Api-Key (a key of api_clients) and
-    # X-User-Id; there is no keyless mode (2026-11-01), here or at the
+    # than the browser always send X-Api-Key (a key of api_clients, whose
+    # owner is the user); there is no keyless mode (2026-11-01), here or at the
     # executor and pr-batch.
     # how long a verified caller key is cached (revocation delay)
     api_client_cache_seconds: float = Field(60, ge=0, le=300)
