@@ -1,5 +1,7 @@
 # Batch gateway: guide for coding agents
 
+> **Changed 2026-12-03:** the caller is the owner of the `X-Api-Key` key. `X-User-Id` is optional and, when sent, must be that owner (anyone else is 403). Read `X-User-Id` in the examples below as the key owner's id. Rules: [00-common.md](00-common.md) section 4.
+
 You are writing a client that uploads Jupyter notebooks and runs them on a schedule (or on demand) through the **batch gateway** of pr-agentic-service. This one file is enough to write that client. Read the rules first. Use the TypeScript types at the end (and `openapi/batch-gateway.openapi.json`) as the exact field contract.
 
 - Base paths:

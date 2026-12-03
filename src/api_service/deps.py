@@ -32,20 +32,25 @@ API_KEY = APIKeyHeader(
     description="Key of a service or agent (시스템 > API 키). Not with the "
     "SSO cookie: a request with the cookie is decided by it alone.",
 )
-USER_HEADER = APIKeyHeader(
-    name="X-User-Id",
-    scheme_name="X-User-Id",
-    auto_error=False,
-    description="Our users.id the key caller acts for (required with "
-    "X-Api-Key).",
-)
+UserHeader = Annotated[
+    str | None,
+    Header(
+        alias="X-User-Id",
+        description="Optional, and never who the caller is: the key's "
+        "owner is. Sent, it must be that owner (anyone else is 403).",
+    ),
+]
 
 
 async def identity_headers(
     x_api_key: Annotated[str | None, Security(API_KEY)] = None,
-    x_user_id: Annotated[str | None, Security(USER_HEADER)] = None,
+    x_user_id: UserHeader = None,
 ) -> None:
-    """Documents the caller headers; ``current_user`` checks them."""
+    """Documents the caller headers; ``current_user`` checks them.
+
+    ``X-Api-Key`` is the one credential (the security requirement);
+    ``X-User-Id`` is a plain optional header.
+    """
 
 
 ProjectHeader = Annotated[
@@ -87,11 +92,11 @@ BatchScopeHeaders = Annotated[None, Depends(batch_scope_headers)]
 async def current_user(
     request: Request, _headers: IdentityHeaders = None
 ) -> User:
-    """The SSO user of the cookie, else the user a key caller names.
+    """The SSO user of the cookie, else the owner of the caller's key.
 
     A request with the session cookie is decided by SSO alone (CSRF
-    included). Without it, ``X-Api-Key`` names an active api client and
-    ``X-User-Id`` one of our active users (``users.id`` or employee id).
+    included). Without it, ``X-Api-Key`` names an active api client of
+    our tenant, and the user is that key's owner (``key_identity``).
     There is no keyless mode. The caller is kept on
     ``request.state.api_client`` (None for SSO).
     """
@@ -107,10 +112,9 @@ async def current_user(
 async def user_or_service(
     request: Request, _headers: IdentityHeaders = None
 ) -> User | None:
-    """``current_user``, but a key caller may leave out ``X-User-Id``.
+    """``current_user``, but a key of another tenant passes too (None).
 
-    For reads that are no one's (the configured models): None is a service
-    calling for itself.
+    For reads that are no one's (the configured models, the catalog).
     """
     services = get_services(request)
     request.state.api_client = None
@@ -148,44 +152,96 @@ async def key_identity(
     request: Request,
     services: Services,
     user_required: bool = True,
-    any_user_outside: bool = False,
+    gateway: bool = False,
 ) -> tuple[Caller, str | None, User | None]:
     """(api client, user id to send on, our user) of a keyed request.
 
-    ``X-User-Id`` names one of our active users (``users.id`` or employee
-    id, sent on as ``users.id``). ``any_user_outside`` (the executor and
-    batch gateways): a client of another tenant works in that tenant's own
-    space; its user ids are SSO employee ids, checked for form, and one of
-    our users we deactivated is refused (unknown ones pass).
-    ``user_required`` False (``/models``): without ``X-User-Id`` the
-    request is the service calling for itself. The gateways always need it
-    (``gateway_scope`` decides what their reads cover).
+    The user is the key's owner (``api_clients.owner_user_id``), never a
+    header: ``X-User-Id`` may be left out, and one that names anyone else
+    is 403. A key of our tenant is one of our active users'. A key of
+    another tenant works in that tenant's own space, and only through the
+    executor and batch gateways (``gateway``): anywhere else it is 403,
+    whoever its owner is, since the same employee id is the same person
+    in every tenant and would otherwise open our user's projects. Its
+    owner is refused once we deactivated that person (unknown ones pass).
+    ``user_required`` False (``/models``, the catalog): reads that are no
+    one's, which a key of another tenant may make too (no user: None).
     """
     caller = await _caller(request, services)
     request.state.api_client = caller
-    user_id = identity_header(request, "x-user-id", USER_ID, lower=True)
+    named = identity_header(request, "x-user-id", USER_ID, lower=True)
     _same_as_path(request)
-    if user_id is None:
-        if user_required:
-            raise invalid_identity("X-User-Id is required.")
-        return caller, None, None
-    if (
-        any_user_outside
-        and caller.tenant != services.settings.executor_tenant_id
-    ):
-        _check_employee_id(services.settings, user_id)
+    owner = caller.owner
+    if not owner:
+        raise ApiError(
+            401,
+            "invalid_api_key",
+            "This key has no owner; have a new key issued.",
+        )
+    request.state.caller_user_id = owner
+    if caller.tenant != services.settings.executor_tenant_id:
+        _owner_named(named, {owner})
+        if not gateway:
+            if not user_required:
+                return caller, None, None
+            raise ApiError(
+                403,
+                "FORBIDDEN",
+                "A key of another tenant works only through the executor "
+                "and batch gateways.",
+            )
         # the same employee id is the same person in every tenant: one we
         # deactivated is stopped here too (unknown ones pass)
-        known = await _user(services, user_id)
+        known = await _user(services, owner)
         if known is not None and not known.is_active:
             raise HTTPException(403, "Unknown or inactive user.")
-        request.state.caller_user_id = user_id
-        return caller, user_id, None
-    user = await _user(services, user_id)
+        return caller, owner, None
+    user = await _user(services, owner)
     if user is None or not user.is_active:
         raise HTTPException(403, "Unknown or inactive user.")
+    _owner_named(named, {user.id, (user.employee_id or "").lower()})
     request.state.caller_user_id = user.id
     return caller, user.id, user
+
+
+def _owner_named(named: str | None, owner: set[str]) -> None:
+    """``X-User-Id`` is not who the caller is; sent, it must be the key's
+    owner (``users.id`` or employee id), so a caller that still sends it
+    learns at once that it cannot act for anyone else."""
+    if named is not None and named not in owner:
+        raise ApiError(
+            403,
+            "FORBIDDEN",
+            "X-User-Id differs from the key's owner; a key acts only for "
+            "the user it was issued to.",
+        )
+
+
+async def key_owner(services: Services, tenant: str, user_id: str) -> str:
+    """The owner to store on a key issued for ``tenant`` (422 otherwise).
+
+    Our tenant: one of our active users, kept as ``users.id``. Another
+    tenant: an SSO employee id (``EMPLOYEE_ID_PATTERN``) or a system
+    account, lowercased; one we deactivated gets no key.
+    """
+    owner = user_id.strip().lower()
+    if not USER_ID.fullmatch(owner):
+        raise HTTPException(422, "user_id is malformed.")
+    known = await _user(services, owner)
+    if tenant == services.settings.executor_tenant_id:
+        if known is None or not known.is_active:
+            raise HTTPException(422, "user_id is not one of our active users.")
+        return known.id
+    pattern = services.settings.employee_id_pattern
+    if (
+        pattern
+        and not owner.startswith(services.settings.service_user_prefix)
+        and not re.fullmatch(pattern, owner)
+    ):
+        raise HTTPException(422, "user_id is not an employee id.")
+    if known is not None and not known.is_active:
+        raise HTTPException(422, "user_id is a deactivated user.")
+    return owner
 
 
 # query filters a gateway never passes on as given: the headers and the
@@ -197,14 +253,13 @@ def gateway_scope(
     request: Request, caller: Caller, user_id: str
 ) -> tuple[str | None, dict[str, str]]:
     """(``X-User-Id`` to send on, query to send on) of a key caller's
-    executor or pr-batch gateway call.
+    executor or pr-batch gateway call. ``user_id`` is the key's owner.
 
-    Every key sends ``X-User-Id`` (who called); what a read covers comes
-    from the key's kind. A standard key (일반키) reads only that user's
-    rows: ``X-User-Id`` goes on, and a ``user_id`` query naming anyone
-    else is 403. A master key (마스터키) reads the whole tenant: no
-    ``X-User-Id`` goes on, and ``user_id`` goes on as the filter. Writes
-    are made for ``X-User-Id`` whatever the kind.
+    What a read covers comes from the key's kind. A standard key (일반키)
+    reads only its owner's rows: the owner goes on as ``X-User-Id``, and
+    a ``user_id`` query naming anyone else is 403. A master key (마스터키)
+    reads the whole tenant: no ``X-User-Id`` goes on, and ``user_id``
+    goes on as the filter. Writes are made by the owner whatever the kind.
     """
     params = {
         k: v for k, v in request.query_params.items() if k not in SCOPE_QUERY
@@ -227,21 +282,11 @@ def gateway_scope(
         raise ApiError(
             403,
             "FORBIDDEN",
-            "A standard key reads only the X-User-Id user's own; "
-            "leave user_id out or name that user.",
+            "A standard key reads only its owner's own; "
+            "leave user_id out or name the owner.",
             [detail(["query", "user_id"], "user_filter_not_allowed")],
         )
     return user_id, params
-
-
-def _check_employee_id(settings, user_id: str) -> None:
-    """Another tenant's user is an SSO employee id (or a system account),
-    the person the executor and pr-batch know in every tenant."""
-    pattern = settings.employee_id_pattern
-    if not pattern or user_id.startswith(settings.service_user_prefix):
-        return
-    if not re.fullmatch(pattern, user_id):
-        raise invalid_identity("X-User-Id is not an employee id.")
 
 
 async def _caller(request: Request, services: Services) -> Caller:

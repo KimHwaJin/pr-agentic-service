@@ -1,5 +1,7 @@
 # 배치 게이트웨이 API (`/api/v1/batch/…`, `/api/v1/batch-reports`)
 
+> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+
 pr-agentic-service를 거쳐 pr-batch를 부르는 API와, 이 서비스가 직접 제공하는 배치 API입니다. pr-batch는 Jupyter 노트북을 올려 두고 일정이나 수동 요청으로 executor에서 실행합니다. 실행 자체는 executor가 하고, pr-batch는 스크립트 보관, 일정, 실행 접수와 추적을 맡습니다.
 
 먼저 [00-common.md](00-common.md)를 읽습니다. 주소, key 종류, `X-User-Id`, 조회 범위, 오류 형식, 넘어가는 헤더는 거기에 있습니다.

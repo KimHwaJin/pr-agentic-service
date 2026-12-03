@@ -16,8 +16,13 @@ class ApiClientCreate(Model):
     tenant: str = Field(pattern=r"^[a-z][a-z0-9-]{1,62}[a-z0-9]$")
     # required to issue a key of this service's own tenant
     own_tenant: bool = False
-    # standard (일반키): gateway reads see only X-User-Id's own; master
-    # (마스터키): gateway reads see the whole tenant, user_id narrows them
+    # the person the key is issued to: every request with it is theirs.
+    # Our tenant: one of our active users (users.id or employee id);
+    # another tenant: an SSO employee id (or a svc- system account)
+    user_id: str = Field(min_length=1, max_length=64)
+    # standard (일반키): gateway reads see only the owner's own; master
+    # (마스터키): gateway reads see the whole tenant, user_id narrows
+    # them, and it may cancel another user's execution
     kind: ApiClientKind = "standard"
     description: str | None = Field(None, max_length=2000)
 
@@ -27,6 +32,8 @@ class ApiClientRead(Model):
     name: str
     tenant: str
     kind: ApiClientKind = "standard"
+    # None: issued before keys had owners; refused until issued again
+    owner_user_id: str | None = None
     key_prefix: str
     status: str
     description: str | None

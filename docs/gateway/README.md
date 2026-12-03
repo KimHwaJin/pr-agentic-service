@@ -4,7 +4,7 @@
 
 ```
 호출자 (서비스·에이전트)
-  │  X-Api-Key: pas_live_…   X-User-Id: <사번>
+  │  X-Api-Key: pas_live_…   (사용자 = 그 key의 소유자)
   ▼
 pr-agentic-service  /api/v1/executor/{path}  ──▶ executor  /api/v1/{path}
                     /api/v1/batch/{path}     ──▶ pr-batch  /api/v1/{path}

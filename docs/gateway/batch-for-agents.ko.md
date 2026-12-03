@@ -1,5 +1,7 @@
 # 배치 게이트웨이: 코딩 에이전트용 가이드
 
+> **2026-12-03 변경:** 사용자는 `X-Api-Key` key의 소유자입니다. `X-User-Id`는 보내지 않아도 되고, 보내면 소유자와 같아야 합니다(다르면 403). 아래 예시의 `X-User-Id`는 key 소유자의 사번으로 읽어 주세요. 자세한 규칙은 [00-common.md](00-common.md) 4장.
+
 이 문서는 pr-agentic-service의 **배치 게이트웨이**로 Jupyter 노트북을 올리고, 예약(또는 수동)으로 실행하는 클라이언트를 만들 때 씁니다. 클라이언트를 만드는 데 이 파일 하나면 됩니다. 규칙을 먼저 읽고, 필드 계약은 끝의 TypeScript 타입(과 `openapi/batch-gateway.openapi.json`)을 그대로 따릅니다.
 
 > 영문판 [batch-for-agents.md](batch-for-agents.md)와 내용이 같습니다. 코드, 경로, 필드 이름, 오류 코드는 번역하지 않았습니다.

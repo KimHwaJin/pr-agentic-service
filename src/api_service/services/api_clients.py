@@ -28,10 +28,14 @@ class Caller:
     tenant: str
     # standard | master (ApiClient.kind)
     kind: str = "standard"
+    # the user the key belongs to (ApiClient.owner_user_id); None on a key
+    # from before owners, which deps.key_identity refuses
+    owner: str | None = None
 
     @property
     def master(self) -> bool:
-        """Gateway reads over the whole tenant (see ``gateway_scope``)."""
+        """Gateway reads over the whole tenant (see ``gateway_scope``),
+        and the cancel of another user's execution."""
         return self.kind == "master"
 
 
@@ -71,6 +75,7 @@ async def verify(services: Services, key: str) -> Caller | None:
                 client.name,
                 client.tenant,
                 client.kind or "standard",
+                client.owner_user_id,
             )
             # once per cache window, not per request
             await db.execute(

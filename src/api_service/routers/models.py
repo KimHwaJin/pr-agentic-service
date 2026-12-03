@@ -10,6 +10,6 @@ router = APIRouter(tags=["models"])
 async def list_models(services: ServicesDep, _user: UserOrServiceDep):
     """Chat models users can pick: exactly the ``models`` of the config.
 
-    Key callers may leave out ``X-User-Id``: the list is no one's.
+    The list is no one's: a key of another tenant may read it too.
     """
     return ModelList(items=services.settings.models)

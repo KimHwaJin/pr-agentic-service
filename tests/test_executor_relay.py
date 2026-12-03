@@ -250,7 +250,7 @@ def test_admin_user_filter_becomes_the_user_header():
 
 def test_relay_docs_list_the_key_routes():
     text = relay.relay_description()
-    keyed = text.split("made for `X-User-Id`:")[1].split("Runtime,")[0]
+    keyed = text.split("by the key's owner:")[1].split("Runtime,")[0]
     assert "| POST | `/executions` |" in keyed
     assert "| GET | `/executions/{execution_id}/steps/{id}` |" in keyed
     assert "`/executions/{execution_id}/notebook/cells/{n}`" in keyed
@@ -583,3 +583,106 @@ def test_cancel_of_an_execution_already_over_is_the_executors_409(
     assert json.loads(response.body)["error"]["code"] == (
         "INVALID_STATE_TRANSITION"
     )
+
+
+# --- a master key's cancel of another user's execution ---------------------
+
+
+def _master_cancel(monkeypatch, tenant="partner", waiting=None, found=200):
+    """(response, executor requests, runs cancelled here)."""
+    sent: list[httpx.Request] = []
+    runs: list[tuple[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        if request.method == "GET":
+            if found != 200:
+                error = {"code": "NOT_FOUND", "message": "none"}
+                return httpx.Response(found, json={"error": error})
+            context = {"user_id": "e200", "project_id": "p-1"}
+            return httpx.Response(200, json={"context": context})
+        return httpx.Response(202, json={"execution_id": E})
+
+    services = _services([])
+    services.executor.http = httpx.AsyncClient(
+        base_url="http://executor/api/v1",
+        transport=httpx.MockTransport(handle),
+    )
+
+    async def waiting_run(services, execution_id):
+        return waiting
+
+    async def request_cancel(services, run_id, reason):
+        assert not [r for r in sent if r.method == "POST"]  # run first
+        runs.append((run_id, reason))
+
+    monkeypatch.setattr(relay, "_waiting_run", waiting_run)
+    monkeypatch.setattr(relay, "request_cancel", request_cancel)
+    body = b'{"idempotency_key": "k-1", "reason": "too long"}'
+    request = _request(
+        "POST",
+        f"executions/{E}/cancel",
+        {"X-Api-Key": "pas_live_x", "content-type": "application/json"},
+        body,
+    )
+    caller = Caller("c-1", "ops-agent", tenant, "master", "e100")
+    response = asyncio.run(
+        relay._master_cancel(cast(Any, services), request, E, caller, "e100")
+    )
+    return response, sent, runs
+
+
+def test_master_key_cancels_another_users_execution_in_its_tenant(
+    monkeypatch,
+):
+    response, sent, runs = _master_cancel(monkeypatch)
+    assert response.status_code == 202
+    read, cancel = sent
+    assert (read.method, read.url.path) == ("GET", f"/api/v1/executions/{E}")
+    # found in the key's own tenant only, whoever's it is there
+    assert read.headers["x-tenant-id"] == "partner"
+    assert "x-user-id" not in read.headers
+    # the executor takes a cancel from the execution's user only
+    assert cancel.url.path == f"/api/v1/executions/{E}/cancel"
+    assert cancel.headers["x-user-id"] == "e200"
+    assert cancel.headers["x-project-id"] == "p-1"
+    assert cancel.headers["x-tenant-id"] == "partner"
+    assert cancel.headers["x-api-key"] == "exe_ours"
+    # the caller's body, as sent
+    assert json.loads(cancel.content)["idempotency_key"] == "k-1"
+    assert runs == []  # another tenant: no run of ours waits for it
+
+
+def test_master_cancel_in_our_tenant_ends_the_waiting_chat_turn(monkeypatch):
+    _, sent, runs = _master_cancel(
+        monkeypatch, tenant="pr-agentic", waiting="run-7"
+    )
+    assert [r[0] for r in runs] == ["run-7"]
+    assert "ops-agent" in runs[0][1] and "e100" in runs[0][1]  # who asked
+    assert sent[1].headers["x-tenant-id"] == "pr-agentic"
+
+
+def test_master_cancel_of_another_tenants_execution_is_the_executors_404(
+    monkeypatch,
+):
+    response, sent, runs = _master_cancel(monkeypatch, found=404)
+    assert response.status_code == 404
+    assert [r.method for r in sent] == ["GET"] and runs == []
+
+
+def test_only_a_master_key_takes_the_cancel_path_for_others():
+    # a standard key's cancel goes on as its owner: the executor answers
+    # 404 for an execution that is someone else's
+    sent: list[httpx.Request] = []
+    services = _services(sent)
+    path = f"executions/{E}/cancel"
+    request = _request("POST", path, {"X-Api-Key": "pas_live_x"}, b"{}")
+    request.scope["query_string"] = b""
+    caller = Caller("c-1", "agent", "partner", "standard", "e100")
+    asyncio.run(
+        relay._for_caller(
+            cast(Any, services), request, path, caller, "e100", None
+        )
+    )
+    assert [r.method for r in sent] == ["POST"]
+    assert sent[0].headers["x-user-id"] == "e100"

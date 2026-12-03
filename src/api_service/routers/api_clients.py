@@ -9,9 +9,12 @@ another tenant has no active key left, pr-batch turns its batches off
 (``disable-by-tenant``; retried by the worker until it has heard).
 
 The tenant is always named. Our own tenant is given only on purpose
-(``own_tenant``). The kind decides the reach of gateway reads: a
-``standard`` key reads only what its ``X-User-Id`` owns, a ``master`` key
-the whole tenant (a ``user_id`` query narrows it). Writes are the same.
+(``own_tenant``). A key is one person's (``user_id``, kept as
+``owner_user_id``): every request with it is that person's, and
+``X-User-Id`` is never taken as who the caller is. The kind decides the
+reach of gateway reads: a ``standard`` key reads only what its owner
+owns, a ``master`` key the whole tenant (a ``user_id`` query narrows it)
+and may cancel another user's execution. Other writes are the owner's.
 """
 
 import logging
@@ -19,7 +22,7 @@ import logging
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select, update
 
-from api_service.deps import AdminDep, ServicesDep
+from api_service.deps import AdminDep, ServicesDep, key_owner
 from api_service.schemas.api_clients import (
     ApiClientCreate,
     ApiClientIssued,
@@ -61,6 +64,7 @@ async def issue_client(
             f"Tenant {tenant!r} is this service's own; "
             "set own_tenant to issue a key for it.",
         )
+    owner = await key_owner(services, tenant, body.user_id)
     key = api_clients.new_key(settings.env)
     async with services.db.sessions() as db:
         if await db.scalar(
@@ -71,6 +75,7 @@ async def issue_client(
             name=body.name,
             tenant=tenant,
             kind=body.kind,
+            owner_user_id=owner,
             key_prefix=key[: len(api_clients.key_prefix(settings.env)) + 4],
             key_sha256=api_clients.digest(key),
             status="active",
@@ -81,6 +86,14 @@ async def issue_client(
         db.add(client)
         await db.commit()
         await db.refresh(client)
+    log.info(
+        "api_client_issued client=%s tenant=%s kind=%s owner=%s by=%s",
+        client.name,
+        client.tenant,
+        client.kind,
+        owner,
+        admin.id,
+    )
     return ApiClientIssued(
         client=ApiClientRead.model_validate(client), api_key=key
     )
@@ -90,9 +103,11 @@ async def issue_client(
 async def reissue_client(
     client_id: str, services: ServicesDep, admin: AdminDep
 ):
-    """A new key for the same client (name, tenant, kind stay); the old
-    key stops working at once. Keys are kept only as a hash, so this is
-    how a lost key is replaced. Revoked clients are not brought back."""
+    """A new key for the same client (name, tenant, kind, owner stay);
+    the old key stops working at once. Keys are kept only as a hash, so
+    this is how a lost key is replaced. Revoked clients are not brought
+    back, and a client from before keys had owners gets a new client
+    instead (409)."""
     settings = services.settings
     key = api_clients.new_key(settings.env)
     async with services.db.sessions() as db:
@@ -101,6 +116,10 @@ async def reissue_client(
             raise HTTPException(404, "Client not found.")
         if client.status == "revoked":
             raise HTTPException(409, "The key is revoked; issue a new one.")
+        if not client.owner_user_id:
+            raise HTTPException(
+                409, "The key has no owner; issue a new one with user_id."
+            )
         old = client.key_sha256
         client.key_prefix = key[
             : len(api_clients.key_prefix(settings.env)) + 4
@@ -111,9 +130,11 @@ async def reissue_client(
         await db.refresh(client)
     api_clients.forget(old)
     log.info(
-        "api_client_reissued client=%s tenant=%s by=%s",
+        "api_client_reissued client=%s tenant=%s kind=%s owner=%s by=%s",
         client.name,
         client.tenant,
+        client.kind,
+        client.owner_user_id,
         admin.id,
     )
     return ApiClientIssued(

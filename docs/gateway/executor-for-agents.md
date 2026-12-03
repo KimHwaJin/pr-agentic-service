@@ -1,5 +1,7 @@
 # Executor gateway: guide for coding agents
 
+> **Changed 2026-12-03:** the caller is the owner of the `X-Api-Key` key. `X-User-Id` is optional and, when sent, must be that owner (anyone else is 403). Read `X-User-Id` in the examples below as the key owner's id. Rules: [00-common.md](00-common.md) section 4.
+
 You are writing a client that runs Python code through the **executor gateway** of pr-agentic-service. This one file is enough to write that client. Read the rules first. Use the TypeScript types at the end (and `openapi/executor-gateway.openapi.json`) as the exact field contract.
 
 - Base path: `{BASE_URL}/api/v1/executor`. `BASE_URL` is the deployed service (Kubernetes): the environment's public origin `https://<api-host>` from outside the cluster, or `http://pr-agentic-service.<namespace>.svc.cluster.local` from inside it. Read it from config (`AGENTIC_BASE_URL`); never hard-code it.

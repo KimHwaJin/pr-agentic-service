@@ -2,8 +2,9 @@
 
     locust -f locust/locustfile.py --host https://<host>
 
-Every virtual user acts for one employee id (``X-Api-Key`` +
-``X-User-Id``) and repeats five things, by weight: light reads, a plain
+Every virtual user is one employee with that employee's own key (a key
+is one person's: ``users.csv`` has ``employee_id,api_key`` lines) and
+repeats five things, by weight: light reads, a plain
 chat turn, an analysis turn it approves by itself, a code execution sent
 straight to the executor (no LLM) and a run of one of its own batches
 (no LLM until the report). Each is followed to its end by polling and
@@ -125,19 +126,24 @@ EXECUTION_DONE = {"SUCCEEDED", "FAILED", "CANCELLED"}
 BATCH_RUN_DONE = {"COMPLETED", "FAILED", "CANCELLED", "SKIPPED"}
 
 
-def employee_ids() -> list[str]:
-    """One id per line (a header line ``employee_id`` and # lines skipped)."""
+def employees() -> dict[str, str]:
+    """``employee_id,api_key`` per line: each employee's own key (a header
+    line ``employee_id`` and # lines skipped). A line without a key uses
+    ``LOAD_API_KEY``, which works only for the one employee that key was
+    issued to."""
     if not USERS_FILE.is_file():
-        return []
-    ids = []
+        return {}
+    keys = {}
     for line in USERS_FILE.read_text(encoding="utf-8").splitlines():
-        value = line.split(",")[0].strip().lower()
+        value, _, key = (part.strip() for part in line.partition(","))
+        value = value.lower()
         if value and not value.startswith("#") and value != "employee_id":
-            ids.append(value)
-    return ids
+            keys[value] = key or API_KEY
+    return keys
 
 
-IDS = employee_ids()
+KEYS = employees()
+IDS = list(KEYS)
 # finished executions of each employee id, for the gateway reads
 SEEDS: dict[str, list[str]] = {}
 ACTIVE = {"executions": 0}
@@ -155,10 +161,13 @@ NEXT_ID = itertools.cycle(IDS) if IDS else None
 @events.init.add_listener
 def check_settings(environment, **_):
     problems = []
-    if not API_KEY:
-        problems.append("LOAD_API_KEY is empty (our tenant's key)")
     if not IDS:
         problems.append(f"no employee ids in {USERS_FILE}")
+    for employee in [e for e, key in KEYS.items() if not key]:
+        problems.append(
+            f"{employee}: no key (write 'employee_id,api_key' in "
+            f"{USERS_FILE}, or set LOAD_API_KEY for a single employee)"
+        )
     if problems:
         for problem in problems:
             print(f"[locust] {problem}")
@@ -248,8 +257,10 @@ class ServiceUser(HttpUser):
         self.employee = next(NEXT_ID)
         self.batches: list[str] | None = None
         self.turns = 0
+        # the key decides who this is; X-User-Id only says it again, so
+        # a key issued to someone else fails at once (403)
         self.client.headers.update(
-            {"X-Api-Key": API_KEY, "X-User-Id": self.employee}
+            {"X-Api-Key": KEYS[self.employee], "X-User-Id": self.employee}
         )
         with self.client.get(
             f"{PREFIX}/users/me", name="GET /users/me", catch_response=True
