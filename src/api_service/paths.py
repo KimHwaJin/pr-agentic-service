@@ -51,7 +51,7 @@ class OwnPaths:
 class NotOwnPaths:
     """The inverse of ``OwnPaths``: runs ``middleware`` for every request
     except those to our paths (and the exact paths in ``skip``), which go
-    straight to the app."""
+    straight to the app. ``/`` is ours only as a GET (``_skips``)."""
 
     def __init__(
         self,
@@ -67,11 +67,22 @@ class NotOwnPaths:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] in {"http", "websocket"} and (
-            is_own(scope["path"]) or scope["path"] in self.skip
+            _skips(scope) or scope["path"] in self.skip
         ):
             await self.app(scope, receive, send)
         else:
             await self.other(scope, receive, send)
+
+
+def _skips(scope: Scope) -> bool:
+    """Is this a request to one of ours, which the wrapped check leaves
+    alone? At ``/`` only the browser coming back from SSO is ours (GET,
+    routers/auth.py): the gaia template serves its A2A JSON-RPC API at
+    ``POST /``, and that keeps the template's access key check."""
+    path = scope["path"]
+    if path == "/":
+        return scope.get("method") in {"GET", "HEAD"}
+    return is_own(path)
 
 
 def docs_paths(app: Any) -> frozenset[str]:

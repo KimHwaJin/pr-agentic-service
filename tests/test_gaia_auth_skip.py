@@ -56,6 +56,14 @@ def _app(add_after: bool = False, docs: bool = False) -> FastAPI:
     async def dev():
         return {"page": "dev"}
 
+    @app.get("/")
+    async def sso_return():
+        return {"page": "root"}
+
+    @app.post("/")
+    async def a2a():  # the gaia template's A2A JSON-RPC API
+        return {"jsonrpc": "2.0"}
+
     @app.get("/view/x")
     async def view():
         return {"page": "view"}
@@ -93,6 +101,23 @@ def test_gaia_paths_keep_the_gaia_key():
             ).status_code
             == 200
         )
+
+
+def test_the_root_path_is_ours_only_as_a_get():
+    """The browser comes back from SSO with GET /, without the key. The
+    template's A2A API is POST /: it was open without the key while every
+    request to / skipped the check."""
+    for add_after in (False, True):
+        client = TestClient(_app(add_after))
+        assert client.get("/").status_code == 200
+        assert client.head("/").status_code != 401
+        for method in ("post", "put", "patch", "delete", "options"):
+            r = client.request(method, "/", json={"jsonrpc": "2.0"})
+            assert r.status_code == 401, method
+            assert r.json() == {"detail": "Access key is required"}
+        wrong = client.post("/", headers={"accesskey": "x"})
+        assert wrong.status_code == 403
+        assert client.post("/", headers={"accesskey": "k"}).status_code == 200
 
 
 def test_other_middleware_named_alike_is_left_alone():
