@@ -686,3 +686,66 @@ def test_only_a_master_key_takes_the_cancel_path_for_others():
     )
     assert [r.method for r in sent] == ["POST"]
     assert sent[0].headers["x-user-id"] == "e100"
+
+
+# --- artifacts across executions, and purging finished executions ----------
+
+
+def test_artifact_list_is_for_keys_and_administrators():
+    assert _access("GET", "artifacts") == ("admin_list", True)
+    assert _access("POST", "maintenance/execution-purges") == ("ops", False)
+    assert _match("POST", "artifacts") is None
+    keyed = relay.relay_description().split("by the key's owner:")[1]
+    assert "| GET | `/artifacts` |" in keyed
+    assert "execution-purges" not in keyed
+
+
+def test_admin_artifact_list_filters_by_user_and_tenant():
+    sent = _admin_read(
+        "artifacts", b"user_id=U-7&tenant_id=partner-a&session_id=s-1"
+    )
+    assert sent.headers["x-user-id"] == "u-7"
+    assert sent.headers["x-tenant-id"] == "partner-a"
+    assert dict(sent.url.params) == {"session_id": "s-1"}
+    # without a filter: the whole tenant
+    assert "x-user-id" not in _admin_read("artifacts", b"").headers
+
+
+def test_artifact_list_is_not_for_other_browser_users():
+    with pytest.raises(HTTPException) as err:
+        _admin_read("artifacts", b"", role="user")
+    assert err.value.status_code == 403
+
+
+def test_standard_key_lists_only_its_users_artifacts():
+    sent: list[httpx.Request] = []
+    _as_caller(_services(sent), "GET", "artifacts", {})
+    assert sent[0].headers["x-user-id"] == "u-1"
+    assert sent[0].headers["x-tenant-id"] == "partner"
+
+
+def test_purge_goes_unchanged_with_the_operator_key():
+    body = json.dumps(
+        {"scope": "RECORDS", "tenant_id": "partner-a", "dry_run": True}
+    ).encode()
+    sent = _operator_post("maintenance/execution-purges", body)
+    assert sent.url.path == "/api/v1/maintenance/execution-purges"
+    assert sent.content == body
+    assert sent.headers["x-api-key"] == "exe_ops"
+    assert sent.headers["x-user-id"] == "a-1"
+
+
+def test_purge_without_a_tenant_names_ours():
+    sent = _operator_post(
+        "maintenance/execution-purges",
+        json.dumps(
+            {"scope": "ALL", "finished_before": "2026-01-01T00:00:00Z"}
+        ).encode(),
+    )
+    assert json.loads(sent.content) == {
+        "scope": "ALL",
+        "finished_before": "2026-01-01T00:00:00Z",
+        "tenant_id": "pr-agentic",
+    }
+    # not JSON: on as it is, for the executor to refuse
+    assert _operator_post("maintenance/execution-purges", b"x").content == b"x"

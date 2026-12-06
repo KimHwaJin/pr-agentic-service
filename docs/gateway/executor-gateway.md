@@ -27,7 +27,7 @@ Execution 1──1 Notebook                        (실행한 셀과 출력이 �
 
 ## 2. 엔드포인트 한눈에 보기
 
-API key로 부를 수 있는 21개입니다. 이 밖의 `/api/v1/executor/…` 경로는 404입니다. 아래 표는 레퍼런스(9장)와 같은 순서이고, 요청·응답 이름은 10장 스키마로 이어집니다.
+API key로 부를 수 있는 23개입니다. 이 밖의 `/api/v1/executor/…` 경로는 404입니다. 아래 표는 레퍼런스(9장)와 같은 순서이고, 요청·응답 이름은 10장 스키마로 이어집니다.
 
 <!-- gen:begin summary -->
 | # | Method | Path | 요청 본문 | 성공 응답 |
@@ -52,8 +52,9 @@ API key로 부를 수 있는 21개입니다. 이 밖의 `/api/v1/executor/…` �
 | 18 | POST | `/api/v1/executor/executions/{execution_id}/finalize` | ExecutionFinalizeRequest | 202 ExecutionCommandResponse |
 | 19 | POST | `/api/v1/executor/executions/{execution_id}/cancel` | ExecutionCancelRequest | 202 ExecutionCommandResponse |
 | 20 | POST | `/api/v1/executor/executions/{execution_id}/retry` | ExecutionRetryRequest | 202 ExecutionCommandResponse |
-| 21 | GET | `/api/v1/executor/artifacts/{artifact_id}` | - | 200 ExecutionArtifactResponse |
-| 22 | GET | `/api/v1/executor/artifacts/{artifact_id}/content` | - | 200 string (binary) |
+| 21 | GET | `/api/v1/executor/artifacts` | - | 200 ExecutionArtifactPageResponse |
+| 22 | GET | `/api/v1/executor/artifacts/{artifact_id}` | - | 200 ExecutionArtifactResponse |
+| 23 | GET | `/api/v1/executor/artifacts/{artifact_id}/content` | - | 200 string (binary) |
 <!-- gen:end summary -->
 
 | 구분 | 경로 (`/api/v1/executor` 뒤) | 하는 일 |
@@ -63,7 +64,7 @@ API key로 부를 수 있는 21개입니다. 이 밖의 `/api/v1/executor/…` �
 | 결과 | `GET /executions/{id}/result`, `/steps`, `/steps/{step_id}`, `/operations`, `/operations/{operation_id}`, `/operations/{operation_id}/result`, `/operations/{operation_id}/steps` | 상태·출력 요약 |
 | 노트북 | `GET /executions/{id}/notebook`, `/notebook/cells/{n}` | 셀 코드와 **출력 원문** |
 | 이벤트 | `GET /executions/{id}/events` | 진행 이벤트 이력 (폴링) |
-| 아티팩트 | `GET·POST /executions/{id}/artifacts`, `GET /artifacts/{artifact_id}`, `GET /artifacts/{artifact_id}/content` | 목록, 리포트 저장, 상세, 파일 받기 |
+| 아티팩트 | `GET·POST /executions/{id}/artifacts`, `GET /artifacts`, `GET /artifacts/{artifact_id}`, `GET /artifacts/{artifact_id}/content` | 목록, 리포트 저장, 실행을 넘나드는 목록, 상세, 파일 받기 |
 
 ## 3. 기본 흐름
 
@@ -615,6 +616,25 @@ Retry a failed execution
 - 응답 `202` (`application/json`): [ExecutionCommandResponse](#schema-executioncommandresponse)
 - 이 경로의 그 밖의 오류: `409`
 
+#### `GET /api/v1/executor/artifacts`
+
+List Artifacts across Executions, newest first
+
+| 위치 | 이름 | 타입 | 필수 | 기본값 | 제약 | 설명 |
+| --- | --- | --- | --- | --- | --- | --- |
+| query | `user_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Reads only. Master key: narrows the tenant-wide read to this user. Standard key: may only name the key's owner (anything else is 403). |
+| query | `project_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$` |  |
+| query | `session_id` | string \| null |  |  | `^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$` |  |
+| query | `execution_id` | string (uuid) \| null |  |  |  |  |
+| query | `status` | [ArtifactStatus](#schema-artifactstatus) \| null |  |  |  |  |
+| query | `created_after` | string (date-time) \| null |  |  |  |  |
+| query | `created_before` | string (date-time) \| null |  |  |  |  |
+| query | `cursor` | string \| null |  |  | 길이 ≤ 2048 |  |
+| query | `limit` | integer |  | `100` | ≥ 1, ≤ 1000 |  |
+
+- 응답 `200` (`application/json`): [ExecutionArtifactPageResponse](#schema-executionartifactpageresponse)
+- 이 경로의 그 밖의 오류: `409`
+
 #### `GET /api/v1/executor/artifacts/{artifact_id}`
 
 Get one execution Artifact and lineage references
@@ -1123,6 +1143,7 @@ executor OpenAPI에서 만든 표입니다. 필드 설명은 executor 원문(영
 | `recovery` | [RecoveryResponse](#schema-recoveryresponse) | O |  |  |  |
 | `deadlines` | [DeadlinesResponse](#schema-deadlinesresponse) | O |  |  |  |
 | `lifecycle` | [ExecutionLifecycleResponse](#schema-executionlifecycleresponse) | O |  |  |  |
+| `records_purged_at` | string (date-time) \| null |  |  |  | When a purge removed this Execution's Steps, events and stored results. Its Artifacts are still listed and downloadable. |
 
 모르는 필드는 422로 거절합니다.
 

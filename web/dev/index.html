@@ -579,10 +579,11 @@
   <div id="scroll"><div id="log"></div></div>
   <div id="systemView" style="display:none;flex:1;overflow:auto">
     <div class="page">
-      <div class="page-head"><h1>시스템</h1><span class="muted" style="font-size:13px">executor 런타임·점검·이벤트 스트림, 사용자, 외부 호출 API 키 (관리자)</span></div>
+      <div class="page-head"><h1>시스템</h1><span class="muted" style="font-size:13px">executor 런타임·점검·산출물·이벤트 스트림, 사용자, 외부 호출 API 키 (관리자)</span></div>
       <div class="systabs">
         <button class="systab on" data-sys="runtimes" onclick="sysTab('runtimes')">런타임</button>
         <button class="systab" data-sys="maintenance" onclick="sysTab('maintenance')">점검</button>
+        <button class="systab" data-sys="artifacts" onclick="sysTab('artifacts')">산출물</button>
         <button class="systab" data-sys="eventStreams" onclick="sysTab('eventStreams')">이벤트 스트림</button>
         <button class="systab" data-sys="users" onclick="sysTab('users')">사용자</button>
         <button class="systab" data-sys="apiClients" onclick="sysTab('apiClients')">API 키</button>
@@ -2520,7 +2521,7 @@ function showSystem() {
 function sysTab(name) {
   SYS.tab = name;
   document.querySelectorAll('.systab[data-sys]').forEach(t => t.classList.toggle('on', t.dataset.sys === name));
-  ({ runtimes: renderRuntimes, maintenance: renderMaintenance, eventStreams: renderEventStreams, users: renderUsers, apiClients: renderApiClients, apiTest: renderApiTest })[name]()
+  ({ runtimes: renderRuntimes, maintenance: renderMaintenance, artifacts: renderArtifactList, eventStreams: renderEventStreams, users: renderUsers, apiClients: renderApiClients, apiTest: renderApiTest })[name]()
     .catch(() => { $('sysBody').innerHTML = '<div class="muted">불러오지 못했습니다. 화면 위쪽 오류 메시지를 확인하세요.</div>'; });
 }
 
@@ -2618,8 +2619,10 @@ async function execOverview(base) {
     ['tenant', `<span class="mono">${esc(e.tenant_id || c.tenant_id || '-')}</span>`], ['요청자 (created_by · created_by_client)', `<span class="mono">${esc(e.created_by || '-')}</span> · <span class="mono">${esc(e.created_by_client || '-')}</span>`],
     ['사용자', `${userLabel(c.user_id)} <span class="mono muted">${esc(c.user_id || '')}</span>`], ['프로젝트', `${esc(projectName(c.project_id) || '')} <span class="mono">${esc(c.project_id || '-')}</span>`], ['세션', `<span class="mono">${esc(c.session_id || '-')}</span>`], ['run (metadata.run_id)', `<span class="mono">${esc((e.metadata || {}).run_id || '-')}</span>`],
     ['런타임', `${esc(r.type)} / ${esc(r.pool)} / ${esc(r.profile)} · target ${short(r.target_id)} · 커널 ${short(r.kernel_id)} <a class="es-link" onclick="execTab('kernel')">커널·자원 보기</a>`], ['생성', fmtTime(e.created_at)], ['시작 · 종료', `${fmtTime(lc.started_at)} → ${fmtTime(lc.finished_at)} (${dur(lc.started_at, lc.finished_at)})`],
-    ['재시도 · 복구', `${esc(e.retry?.strategy)} ${e.retry?.count ?? 0}회 · 복구 ${e.recovery?.count ?? 0}회`], ['노트북', `${esc(e.workspace?.notebook_projection?.status || '-')}`]];
-  return `<dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><details><summary class="muted">원본 JSON</summary>${pre(e)}</details>`;
+    ['재시도 · 복구', `${esc(e.retry?.strategy)} ${e.retry?.count ?? 0}회 · 복구 ${e.recovery?.count ?? 0}회`], ['노트북', `${esc(e.workspace?.notebook_projection?.status || '-')}`],
+    ...(e.records_purged_at ? [['기록 정리', `${fmtTime(e.records_purged_at)} <span class="muted">단계·이벤트·결과 기록을 지웠습니다. 산출물은 남아 있고, 이 실행은 다시 시도할 수 없습니다.</span>`]] : [])];
+  const purged = e.records_purged_at ? `<div class="reason-box">이 실행의 단계·이벤트·결과 기록은 ${fmtTime(e.records_purged_at)}에 정리되어 단계, 이벤트, 결과 탭이 비어 있습니다.</div>` : '';
+  return `${purged}<dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><details><summary class="muted">원본 JSON</summary>${pre(e)}</details>`;
 }
 async function execSteps(base) {
   const page = await execApi(`${base}/steps?limit=200`);
@@ -2937,7 +2940,99 @@ async function renderMaintenance() {
     <div class="toolbar"><button class="btn" onclick="maintenanceAction('drain')">새 실행 접수 중지</button><button class="btn" onclick="maintenanceAction('activate')">접수 재개</button>
       <button class="btn" style="color:var(--bad)" onclick="maintenanceAction('runs')">진행 중 실행 멈추기</button></div>
     ${run ? `<div class="card"><h4>진행 중인 점검 작업</h4>${pre(run)}</div>` : ''}
+    ${purgeCard()}
     <details><summary class="muted">원본 JSON</summary>${pre(m)}</details>`;
+  loadTenants('pgTenant');
+}
+
+/* purge: remove data of finished executions (SUCCEEDED, FAILED, CANCELLED). Always counted first (dry_run);
+   the real call goes only with the exact request that was counted. */
+const PURGE_SCOPES = { RECORDS: '기록만 (단계·이벤트·결과, 산출물은 남김)', ARTIFACTS: '산출물 파일만', ALL: '전부 (실행과 작업 폴더까지)' };
+const PURGE_SKIPPED = { runtime_session_held: '커널을 아직 잡고 있음', events_unpublished: '이벤트 발행 전', storage_unavailable: '런타임이 파일을 지우지 못함' };
+function purgeCard() {
+  return `<div class="card"><h4>끝난 실행 데이터 정리</h4>
+    <div class="muted" style="font-size:12px;margin-bottom:8px;line-height:1.6">성공·실패·취소로 끝난 실행의 데이터를 executor에서 지웁니다. 되돌릴 수 없으므로 먼저 "건수 확인"으로 대상을 본 뒤 같은 조건으로 실행합니다.
+      한 번에 최대 500건씩, 오래된 실행부터 지웁니다. 산출물·전부 정리는 삭제를 지원하는 Jupyter 이미지가 있어야 하며, 아니면 "런타임이 파일을 지우지 못함"으로 건너뜁니다.</div>
+    <div class="toolbar" style="flex-wrap:wrap">
+      <select id="pgScope">${Object.entries(PURGE_SCOPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+      <select id="pgTenant" title="executor tenant"><option value="">우리 tenant</option></select>
+      <input id="pgUser" placeholder="사용자 (이름·사번·ID)" style="width:170px">
+      <select id="pgProject"><option value="">모든 프로젝트</option>${S.projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+      <input id="pgSession" placeholder="세션 ID" style="width:200px">
+      <input id="pgExec" placeholder="실행 ID" style="width:200px">
+      <label class="muted" style="font-size:12px">종료 시각 이전 <input id="pgBefore" type="datetime-local"></label>
+      <label class="muted" style="font-size:12px">이후 <input id="pgAfter" type="datetime-local"></label>
+      <select id="pgStatus"><option value="">끝난 모든 상태</option><option>SUCCEEDED</option><option>FAILED</option><option>CANCELLED</option></select>
+      <input id="pgLimit" type="number" min="1" max="500" value="100" style="width:80px" title="한 번에 지울 실행 수 (최대 500)">
+    </div>
+    <div class="toolbar"><button class="btn" onclick="purgeCount()">건수 확인</button><button class="btn" id="pgRun" style="color:var(--bad)" disabled onclick="purgeRun()">정리 실행</button></div>
+    <div id="pgResult"></div></div>`;
+}
+async function purgeRequest() {
+  const tenant = $('pgTenant').value, at = id => $(id).value ? new Date($(id).value).toISOString() : null;
+  const user = tenant ? $('pgUser').value.trim().toLowerCase() : await userFilter($('pgUser').value);
+  const req = { scope: $('pgScope').value, limit: Math.min(500, Math.max(1, +$('pgLimit').value || 100)), tenant_id: tenant || null,
+    user_id: user || null, project_id: $('pgProject').value || null, session_id: $('pgSession').value.trim() || null, execution_id: $('pgExec').value.trim() || null,
+    finished_before: at('pgBefore'), finished_after: at('pgAfter'), statuses: $('pgStatus').value ? [$('pgStatus').value] : [] };
+  return Object.fromEntries(Object.entries(req).filter(([, v]) => v != null));
+}
+function purgeText(r) {
+  const skipped = Object.entries(r.skipped || {}).filter(([, n]) => n).map(([k, n]) => `${esc(PURGE_SKIPPED[k] || k)} ${n}`).join(' · ');
+  return `<div class="cards"><div class="stat"><b>${r.dry_run ? '정리 대상 (확인만)' : '정리함'}</b>${esc(PURGE_SCOPES[r.scope] || r.scope)}</div>
+    <div class="stat"><b>조건에 맞음 ${r.matched}</b>지금 정리 가능 ${r.eligible}${r.dry_run ? '' : ` · 이번에 정리 ${r.purged}`}</div>
+    <div class="stat"><b>남음 ${r.remaining}</b>${skipped ? `건너뜀: ${skipped}` : '건너뛴 실행 없음'}</div></div>`;
+}
+async function purgeCount() {
+  const req = await purgeRequest();
+  if (!['tenant_id', 'user_id', 'project_id', 'session_id', 'execution_id', 'finished_before'].some(k => req[k])) return showError('사용자, 프로젝트, 세션, 실행 ID, 종료 시각 이전 중 하나는 정해야 합니다.');
+  const r = await api('/executor/maintenance/execution-purges', { method: 'POST', body: { ...req, dry_run: true } });
+  SYS.purge = r.eligible ? JSON.stringify(req) : null;
+  $('pgResult').innerHTML = purgeText(r);
+  $('pgRun').disabled = !SYS.purge;
+}
+async function purgeRun() {
+  const req = await purgeRequest();
+  if (JSON.stringify(req) !== SYS.purge) { $('pgRun').disabled = true; return showError('조건이 바뀌었습니다. 건수를 다시 확인하세요.'); }
+  if (!confirm(`${PURGE_SCOPES[req.scope]} 정리를 실행합니다. 되돌릴 수 없습니다. 진행할까요?`)) return;
+  const r = await api('/executor/maintenance/execution-purges', { method: 'POST', body: { ...req, dry_run: false } });
+  SYS.purge = r.remaining ? SYS.purge : null;
+  $('pgResult').innerHTML = purgeText(r) + (r.remaining ? '<div class="muted">남은 실행이 있습니다. "정리 실행"을 다시 누르면 이어서 지웁니다.</div>' : '');
+  $('pgRun').disabled = !SYS.purge;
+}
+
+/* artifacts across executions, newest first (admins; executor GET /artifacts) */
+async function renderArtifactList() {
+  $('sysBody').innerHTML = `<div class="toolbar" style="flex-wrap:wrap">
+      <select id="afTenant" title="executor tenant"><option value="">우리 tenant</option></select>
+      <input id="afUser" placeholder="사용자 (이름·사번·ID)" style="width:170px">
+      <select id="afProject"><option value="">모든 프로젝트</option>${S.projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+      <input id="afSession" placeholder="세션 ID" style="width:200px">
+      <input id="afExec" placeholder="실행 ID" style="width:200px">
+      <select id="afStatus"><option value="">모든 상태</option><option>AVAILABLE</option><option>INCOMPLETE</option><option>DELETED</option></select>
+      <label class="muted" style="font-size:12px">생성 <input id="afAfter" type="datetime-local"></label>
+      <label class="muted" style="font-size:12px">~ <input id="afBefore" type="datetime-local"></label>
+      <button class="btn" onclick="loadArtifactList()">조회</button></div>
+    <table class="tbl"><thead><tr><th>이름</th><th>종류</th><th>상태</th><th>실행</th><th>만든 사용자</th><th>크기</th><th>생성</th><th></th></tr></thead><tbody id="afRows"></tbody></table>
+    <div style="text-align:center;margin:12px" id="afMore"></div>`;
+  await loadTenants('afTenant');
+  await loadArtifactList();
+}
+async function loadArtifactList(more = false) {
+  const tenant = $('afTenant').value, at = id => $(id).value ? new Date($(id).value).toISOString() : '';
+  const q = qs({ tenant_id: tenant, user_id: tenant ? $('afUser').value.trim().toLowerCase() : await userFilter($('afUser').value), project_id: $('afProject').value,
+    session_id: $('afSession').value.trim(), execution_id: $('afExec').value.trim(), status: $('afStatus').value, created_after: at('afAfter'), created_before: at('afBefore'), limit: 50, cursor: more ? SYS.afCursor : '' });
+  const page = await api(`/executor/artifacts?${q}`, { errorText: { 404: 'executor가 아직 실행을 넘나드는 산출물 조회를 지원하지 않습니다. executor 버전을 확인하세요.' } });
+  SYS.afCursor = page.next_cursor; SYS.afTenant = tenant;
+  await ensureUsers(page.items.map(a => a.created_by));
+  const rows = page.items.map(a => {
+    const exec = a.produced_by?.execution_id;
+    return `<tr><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td>${statusBadge(a.status)}</td>
+      <td>${exec ? `<span class="mono es-link" title="${esc(exec)} (실행 열기)" onclick="openExecution(${js(exec)}, SYS.afTenant)">${esc(String(exec).slice(0, 8))}</span>` : '-'}</td>
+      <td>${userLabel(a.created_by)}</td><td>${a.storage?.size_bytes != null ? memText(a.storage.size_bytes) : '-'}</td><td style="white-space:nowrap">${fmtTime(a.created_at)}</td>
+      <td>${a.status === 'DELETED' ? '' : `<a target="_blank" href="${viewUrl(a.artifact_id, tenant)}">보기</a>`}</td></tr>`;
+  }).join('');
+  if (more) $('afRows').insertAdjacentHTML('beforeend', rows); else $('afRows').innerHTML = rows || '<tr><td colspan="8" class="muted">산출물이 없습니다.</td></tr>';
+  $('afMore').innerHTML = page.has_more ? '<button class="ghost" onclick="loadArtifactList(true)">더 보기</button>' : '';
 }
 const MT_ACTIONS = { drain: '모든 worker에서 새 실행 접수를 멈춥니다', activate: '새 실행 접수를 다시 시작합니다', runs: '지금 진행 중인 실행을 모두 멈춥니다' };
 async function maintenanceAction(action) {
