@@ -85,6 +85,8 @@ const doc = document.getElementById('doc');
 const txt = s => Array.isArray(s) ? s.join('') : (s || '');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const md = s => DOMPurify.sanitize(marked.parse(s));
+// Notebook fields go into the page as markup: only well-formed values get in.
+const b64 = s => { const v = txt(s).replace(/\s/g, ''); return /^[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : ''; };
 const ansi = s => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
 const tidy = s => s.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 const py = s => { try { return hljs.highlight(s, {language: 'python'}).value; } catch (e) { return esc(s); } };
@@ -112,7 +114,8 @@ function outputs(cell) {
       if (text) parts.push(`<div class="out${o.name === 'stderr' ? ' err' : ''}"><pre>${esc(ansi(text))}</pre></div>`);
     } else if (d['image/png'] || d['image/jpeg']) {
       const type = d['image/png'] ? 'image/png' : 'image/jpeg';
-      parts.push(`<div class="out"><img alt="" src="data:${type};base64,${txt(d[type]).replace(/\s/g, '')}"></div>`);
+      const data = b64(d[type]);
+      if (data) parts.push(`<div class="out"><img alt="" src="data:${type};base64,${data}"></div>`);
     } else if (d['image/svg+xml']) {
       parts.push(`<div class="out">${DOMPurify.sanitize(txt(d['image/svg+xml']), {USE_PROFILES: {svg: true}})}</div>`);
     } else if (d['text/html']) {
@@ -130,7 +133,7 @@ function outputs(cell) {
 function runMark(index) {
   const m = CELLS && CELLS.find(c => c.index === index);
   if (!m) return {cls: '', badge: ''};
-  return m.executed ? {cls: '', badge: `<span class="run on">Step ${m.sequence}</span>`} : {cls: ' skip', badge: '<span class="run">건너뜀</span>'};
+  return m.executed ? {cls: '', badge: `<span class="run on">Step ${esc(m.sequence ?? '')}</span>`} : {cls: ' skip', badge: '<span class="run">건너뜀</span>'};
 }
 
 function renderNotebook(nb) {
@@ -150,7 +153,7 @@ function renderNotebook(nb) {
     const failed = (cell.outputs || []).some(o => o.output_type === 'error');
     const label = setup ? '실행 준비' : (name || '사용자 코드');
     toc += `<a href="#${id}" class="${failed ? 'err' : ''}">${step}. ${esc(label)}</a>`;
-    const count = cell.execution_count == null ? ' ' : cell.execution_count;
+    const count = Number.isInteger(cell.execution_count) ? cell.execution_count : ' ';
     html += `<section class="cell${mark.cls}" id="${id}">
       <div class="cell-head"><span class="num">[${count}]</span><span class="name">${esc(label)}</span>
         <span class="kind">${name ? '분석 도구' : (setup ? '에이전트가 넣은 셀' : '')}</span><span class="sp"></span>
@@ -160,7 +163,8 @@ function renderNotebook(nb) {
       ${outs.length ? `<div class="outs">${outs.join('')}</div>` : ''}
     </section>`;
   }
-  doc.innerHTML = (step > 1 ? `<nav class="toc">${toc}</nav>` : '') + (html || '<div class="state">빈 노트북입니다.</div>');
+  // A last pass over the whole page: anything a field above let through is dropped here.
+  doc.innerHTML = DOMPurify.sanitize((step > 1 ? `<nav class="toc">${toc}</nav>` : '') + (html || '<div class="state">빈 노트북입니다.</div>'));
   doc.querySelectorAll('.out pre').forEach(pre => {
     if (pre.scrollHeight <= 380) return;
     const more = document.createElement('button');

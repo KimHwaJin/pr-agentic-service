@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Analysis Agent</title>
 <script src="/view/assets/marked.min.js"></script>
+<script src="/view/assets/purify.min.js"></script>
 <style>
   :root {
     --bg: #faf9f5; --side: #f3f1ea; --panel: #ffffff; --ink: #1f1e1d; --muted: #6f6b63; --faint: #a19d94;
@@ -861,8 +862,11 @@ function netDetail(it) {
 const API = '/api/v1';
 const S = { projects: [], models: [], images: [], waiting: false, csrf: null, project: null, session: null, run: null, es: null, answerEl: null, activity: null, notes: null, busy: false };
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const md = s => marked.parse(esc(s));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// a value as a JS string literal inside an on*="..." attribute: the browser undoes esc, JSON keeps it one string
+const js = v => esc(JSON.stringify(v ?? ''));
+// links such as javascript: survive marked; DOMPurify drops them
+const md = s => DOMPurify.sanitize(marked.parse(esc(s)));
 // progress text of a tool call: the server's label on the tool_call event
 const toolText = d => d.label || d.name;
 
@@ -949,8 +953,8 @@ async function loadSessions(more = false) {
 function renderSessions() {
   const q = $('sessionSearch').value.trim().toLowerCase();
   const list = sessionCache.filter(s => !q || s.title.toLowerCase().includes(q));
-  $('sessions').innerHTML = list.map(s => `<div class="item ${s.id === S.session ? 'active' : ''}" role="button" tabindex="0" onclick="openSession('${s.id}')">${s.active_run_id ? '<span class="dot"></span>' : '<span class="bullet"></span>'}${esc(s.title)}
-      <span class="acts"><span title="이름 바꾸기" onclick="event.stopPropagation(); renameSession('${s.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span><span title="삭제" onclick="event.stopPropagation(); deleteSession('${s.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></span></span></div>`).join('')
+  $('sessions').innerHTML = list.map(s => `<div class="item ${s.id === S.session ? 'active' : ''}" role="button" tabindex="0" onclick="openSession(${js(s.id)})">${s.active_run_id ? '<span class="dot"></span>' : '<span class="bullet"></span>'}${esc(s.title)}
+      <span class="acts"><span title="이름 바꾸기" onclick="event.stopPropagation(); renameSession(${js(s.id)})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span><span title="삭제" onclick="event.stopPropagation(); deleteSession(${js(s.id)})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></span></span></div>`).join('')
     || `<div style="padding:8px 10px;color:var(--faint);font-size:13px">${q ? '검색 결과가 없습니다' : '아직 대화가 없습니다'}</div>`;
   if (sessionCursor) $('sessions').insertAdjacentHTML('beforeend', '<button class="item" style="color:var(--faint)" onclick="loadSessions(true)">더 보기…</button>');
 }
@@ -983,12 +987,12 @@ function renderProjects() {
   const list = S.projects.filter(p => !q || (p.name + ' ' + p.description).toLowerCase().includes(q))
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'created' ? b.created_at.localeCompare(a.created_at) : b.updated_at.localeCompare(a.updated_at));
   $('projectGrid').innerHTML = list.map(p => `
-    <div class="pcard ${p.id === S.project ? 'current' : ''}" role="button" tabindex="0" onclick="selectProject('${p.id}')">
+    <div class="pcard ${p.id === S.project ? 'current' : ''}" role="button" tabindex="0" onclick="selectProject(${js(p.id)})">
       ${projectIcon(p)}
       <div class="pname">${esc(p.name)}${p.is_default ? '<span class="badge">기본</span>' : ''}</div>
       <div class="pdesc">${esc(p.description || (p.system_prompt ? '지침: ' + p.system_prompt : '설명 없음'))}</div>
       <div class="pmeta">${ago(p.updated_at)} 수정</div>
-      <button class="icon-btn edit" title="설정" onclick="event.stopPropagation(); openProjectModal('${p.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10M18 6h2M4 18h4M12 18h8"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
+      <button class="icon-btn edit" title="설정" onclick="event.stopPropagation(); openProjectModal(${js(p.id)})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10M18 6h2M4 18h4M12 18h8"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
     </div>`).join('') || '<div style="color:var(--faint)">프로젝트가 없습니다</div>';
 }
 $('projectSearch').addEventListener('input', renderProjects);
@@ -1658,7 +1662,7 @@ function renderWorkflows() {
   $('wfGrid').innerHTML = list.map(w => {
     const shown = w.steps.slice(0, 3);
     return `
-    <div class="pcard wfcard" role="button" tabindex="0" onclick="openWorkflow('${w.id}')">
+    <div class="pcard wfcard" role="button" tabindex="0" onclick="openWorkflow(${js(w.id)})">
       <div class="wfc-head"><span class="wfc-icon">${icon}</span><div class="t"><b>${esc(w.name)}</b><span>${esc(w.user_request)}</span></div>
         ${w.lifecycle === 'template' ? '<span class="badge rec">공개</span>' : '<span class="badge">내 후보</span>'}<button class="wfc-help" title="카드 읽는 법" onclick="showLegend(event, this)">?</button></div>
       <div class="wfc-flow">${shown.map((st, i) => stage(st, i, i === w.steps.length - 1)).join('')}
@@ -1701,11 +1705,11 @@ function workflowDetail(w) {
         </div></details>`).join('')}</div></section>`).join('')}</div>
     <div id="wfPreview"></div>
     <div class="wf-meta">r${w.revision} · ${ago(w.updated_at)} 수정 · 즉시 실행 ${w.document.workflow.allow_immediate_execution ? '허용' : '안 함'}${w.tags.length ? ' · ' + w.tags.map(esc).join(', ') : ''}</div>
-    <div class="actions">${w.mine ? `<button class="btn" onclick="editWorkflow('${w.id}')">수정</button>` : ''}
-      <button class="btn" onclick="cloneWorkflow('${w.id}')">복제</button>
-      <button class="btn" onclick="searchPreview('${w.id}')">추천 확인</button>
-      ${w.can_promote ? `<button class="btn" onclick="promote('${w.id}')">공개(승격)</button>` : ''}
-      ${w.can_delete ? `<button class="btn" style="color:var(--bad)" onclick="deleteWorkflow('${w.id}', '${esc(w.name).replace(/'/g, '&#39;')}')">삭제</button>` : ''}</div>`;
+    <div class="actions">${w.mine ? `<button class="btn" onclick="editWorkflow(${js(w.id)})">수정</button>` : ''}
+      <button class="btn" onclick="cloneWorkflow(${js(w.id)})">복제</button>
+      <button class="btn" onclick="searchPreview(${js(w.id)})">추천 확인</button>
+      ${w.can_promote ? `<button class="btn" onclick="promote(${js(w.id)})">공개(승격)</button>` : ''}
+      ${w.can_delete ? `<button class="btn" style="color:var(--bad)" onclick="deleteWorkflow(${js(w.id)}, ${js(w.name)})">삭제</button>` : ''}</div>`;
 }
 async function promote(id) { await api(`/workflows/${id}/promote`, { method: 'POST' }); await loadWorkflows(); openWorkflow(id); }
 async function deleteWorkflow(id, name) {
@@ -1751,13 +1755,13 @@ async function renderBatches() {
   await loadBatchLists();
   const scriptName = id => (BT.scripts.find(x => x.id === id) || {}).name || id.slice(0, 8);
   $('batchBody').innerHTML = BT.batches.length ? `<table class="tbl"><thead><tr><th>이름</th><th>프로젝트</th><th>스크립트</th><th>일정</th><th>다음 실행</th><th>상태</th><th></th></tr></thead><tbody>${BT.batches.map(b => `
-    <tr class="click" title="눌러서 실행 이력 보기" onclick="openRuns('${b.id}')"><td><b>${esc(b.name)}</b></td>
+    <tr class="click" title="눌러서 실행 이력 보기" onclick="openRuns(${js(b.id)})"><td><b>${esc(b.name)}</b></td>
       <td>${b.project_id ? esc(projectName(b.project_id) || b.project_id) : '<span class="muted">-</span>'}</td><td>${esc(scriptName(b.script_id))} <span class="muted">v${b.script_version_number}</span></td>
       <td>${esc(scheduleText(b.schedule))}</td><td>${b.next_run_at ? fmtTime(b.next_run_at) : '<span class="muted">-</span>'}</td>
       <td>${batchState(b)}</td>
-      <td style="white-space:nowrap" onclick="event.stopPropagation()"><button class="btn" onclick="runBatch('${b.id}', this)">지금 실행</button>
-        ${b.can_disable ? `<button class="ghost" onclick="toggleBatch('${b.id}', true, ${b.revision})">끄기</button>` : b.can_enable ? `<button class="ghost" onclick="toggleBatch('${b.id}', false, ${b.revision})">켜기</button>` : `<span class="muted" style="font-size:12.5px;padding:0 8px" title="${esc(ENABLE_BLOCKED[b.enable_blocked_reason]?.[1] || '')}">${esc(ENABLE_BLOCKED[b.enable_blocked_reason]?.[0] || b.enable_blocked_reason || '')}</span>`}
-        <button class="ghost" onclick="openBatchModal('${b.id}')">수정</button><button class="ghost" style="color:var(--bad)" onclick="deleteBatch('${b.id}')">삭제</button></td></tr>`).join('')}</tbody></table>`
+      <td style="white-space:nowrap" onclick="event.stopPropagation()"><button class="btn" onclick="runBatch(${js(b.id)}, this)">지금 실행</button>
+        ${b.can_disable ? `<button class="ghost" onclick="toggleBatch(${js(b.id)}, true, ${b.revision})">끄기</button>` : b.can_enable ? `<button class="ghost" onclick="toggleBatch(${js(b.id)}, false, ${b.revision})">켜기</button>` : `<span class="muted" style="font-size:12.5px;padding:0 8px" title="${esc(ENABLE_BLOCKED[b.enable_blocked_reason]?.[1] || '')}">${esc(ENABLE_BLOCKED[b.enable_blocked_reason]?.[0] || b.enable_blocked_reason || '')}</span>`}
+        <button class="ghost" onclick="openBatchModal(${js(b.id)})">수정</button><button class="ghost" style="color:var(--bad)" onclick="deleteBatch(${js(b.id)})">삭제</button></td></tr>`).join('')}</tbody></table>`
     : '<div class="muted">배치가 없습니다. 먼저 스크립트를 등록하고 새 배치를 만드세요.</div>';
 }
 // why a batch cannot be turned on (the server's enable_blocked_reason)
@@ -1833,11 +1837,11 @@ async function loadRuns(id) {
     const start = r.started_at || r.submitted_at, end = r.finished_at || r.completed_at;
     const why = runReason(r);
     const badge = r.status === 'SKIPPED' && why ? `<span title="${esc(why)}" style="cursor:help;white-space:nowrap">${statusBadge(r.status)} <span class="muted">ⓘ</span></span>` : withError(statusBadge(r.status), why);
-    return `<tr${r.execution_id ? ` class="click" title="눌러서 executor 실행 상세 보기" onclick="openExecution('${r.execution_id}', '${esc(runTenant)}')"` : ''}><td onclick="event.stopPropagation()">${badge}</td><td>${short(r.id)}</td>
+    return `<tr${r.execution_id ? ` class="click" title="눌러서 executor 실행 상세 보기" onclick="openExecution(${js(r.execution_id)}, ${js(runTenant)})"` : ''}><td onclick="event.stopPropagation()">${badge}</td><td>${short(r.id)}</td>
       <td>${esc(r.trigger)}</td><td>${fmtTime(start) || '<span class="muted">-</span>'}</td><td>${fmtTime(end) || '<span class="muted">-</span>'}</td><td>${dur(start, end)}</td>
       <td onclick="event.stopPropagation()">${nb ? `<a target="_blank" href="${viewUrl(nb, runTenant)}">보기</a>` : '<span class="muted">-</span>'}</td>
-      <td onclick="event.stopPropagation()">${rep ? `<a href="#" onclick="event.preventDefault(); $('runsModal').classList.remove('open'); openReport('${rep.id}')">${reportBadge(rep.state)}</a>` : `<span class="muted">${r.status === 'COMPLETED' && !admin ? '대기 중' : '-'}</span>`}</td>
-      <td onclick="event.stopPropagation()">${!admin && CANCELLABLE.includes(r.status) && !r.cancel_requested ? `<button class="ghost" style="color:var(--bad)" onclick="cancelBatchRun('${id}', '${r.id}')">취소</button>` : (r.cancel_requested && !['CANCELLED', 'COMPLETED', 'FAILED'].includes(r.status) ? '<span class="muted">취소 중</span>' : '')}</td></tr>`;
+      <td onclick="event.stopPropagation()">${rep ? `<a href="#" onclick="event.preventDefault(); $('runsModal').classList.remove('open'); openReport(${js(rep.id)})">${reportBadge(rep.state)}</a>` : `<span class="muted">${r.status === 'COMPLETED' && !admin ? '대기 중' : '-'}</span>`}</td>
+      <td onclick="event.stopPropagation()">${!admin && CANCELLABLE.includes(r.status) && !r.cancel_requested ? `<button class="ghost" style="color:var(--bad)" onclick="cancelBatchRun(${js(id)}, ${js(r.id)})">취소</button>` : (r.cancel_requested && !['CANCELLED', 'COMPLETED', 'FAILED'].includes(r.status) ? '<span class="muted">취소 중</span>' : '')}</td></tr>`;
   }).join('')}</tbody></table>` : '<div class="muted">아직 실행이 없습니다.</div>';
 }
 /* 전체 배치: an administrator reads every user's batches of one tenant (ours, or one we issued keys for). Read only:
@@ -1879,7 +1883,7 @@ function drawAllBatches() {
   const query = `?tenant_id=${encodeURIComponent(a.tenant)}`;
   $('baCount').textContent = `${rows.length}건${rows.length !== a.items.length ? ` (불러온 ${a.items.length}건 중)` : ''}${a.next ? ' · 더 있음' : ''}`;
   $('baRows').innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>이름</th><th>사용자</th><th>프로젝트</th><th>스크립트</th><th>일정</th><th>다음 실행</th><th>상태</th><th>꺼진 시각</th><th>ID</th></tr></thead><tbody>${rows.map(b => `
-    <tr class="click" title="눌러서 실행 이력 보기" onclick="openRuns('${esc(b.id)}', true)"><td><b>${esc(b.name)}</b></td>
+    <tr class="click" title="눌러서 실행 이력 보기" onclick="openRuns(${js(b.id)}, true)"><td><b>${esc(b.name)}</b></td>
       <td>${a.tenant ? `<span class="mono">${esc(b.user_id || '-')}</span>` : userLabel(b.user_id)}</td>
       <td>${b.project_id ? esc((!a.tenant && projectName(b.project_id)) || b.project_id) : '<span class="muted">-</span>'}</td>
       <td onclick="event.stopPropagation()">${esc((a.scripts[b.script_id] || {}).name || String(b.script_id).slice(0, 8))} <a target="_blank" title="노트북 전체 보기" href="/view/batch-scripts/${esc(b.script_id)}/versions/${esc(b.script_version_id)}${query}">v${b.script_version_number}</a></td>
@@ -1993,8 +1997,8 @@ async function renderScripts() {
   await loadBatchLists();
   $('batchBody').innerHTML = BT.scripts.length ? `<table class="tbl"><thead><tr><th>이름</th><th>종류</th><th>최신 버전</th><th>파일</th><th>셀</th><th>수정</th><th></th></tr></thead><tbody>${BT.scripts.map(x => {
     const v = x.latest_version || {};
-    return `<tr class="click" title="눌러서 노트북 보기" onclick="openScript('${x.id}')"><td><b>${esc(x.name)}</b></td><td>${esc(x.type)}</td><td>v${v.version_number ?? '-'}</td><td class="mono">${esc(v.filename || '')}</td><td>${esc(Object.entries(v.cells || {}).map(([k, n]) => `${k} ${n}`).join(' · '))}</td><td>${fmtTime(x.updated_at)}</td>
-      <td onclick="event.stopPropagation()"><button class="ghost" style="color:var(--bad)" onclick="deleteScript('${x.id}')">삭제</button></td></tr>`;
+    return `<tr class="click" title="눌러서 노트북 보기" onclick="openScript(${js(x.id)})"><td><b>${esc(x.name)}</b></td><td>${esc(x.type)}</td><td>v${v.version_number ?? '-'}</td><td class="mono">${esc(v.filename || '')}</td><td>${esc(Object.entries(v.cells || {}).map(([k, n]) => `${k} ${n}`).join(' · '))}</td><td>${fmtTime(x.updated_at)}</td>
+      <td onclick="event.stopPropagation()"><button class="ghost" style="color:var(--bad)" onclick="deleteScript(${js(x.id)})">삭제</button></td></tr>`;
   }).join('')}</tbody></table>` : '<div class="muted">등록된 스크립트가 없습니다.</div>';
 }
 function openScriptModal() { $('smName').value = ''; $('smFile').value = ''; $('smArtifact').value = ''; $('scriptModal').classList.add('open'); }
@@ -2020,9 +2024,9 @@ async function renderReports() {
   $('batchBody').innerHTML = `<div class="toolbar"><select onchange="BT.reportState=this.value; batchTab('reports')">${['', ...Object.keys(REPORT_STATE)].map(k => `<option value="${k}" ${k === state ? 'selected' : ''}>${k ? REPORT_STATE[k] : '모든 상태'}</option>`).join('')}</select>
       <button class="ghost" onclick="batchTab('reports')">↻</button></div>
     ${page.items.length ? `<table class="tbl"><thead><tr><th>상태</th><th>리포트</th><th>배치</th><th>생성</th><th>완료</th><th>실행</th></tr></thead><tbody>${page.items.map(r => `
-      <tr class="click" onclick="openReport('${r.id}')"><td>${withError(reportBadge(r.state), r.error)}</td><td><b>${esc(r.title || '작성 중')}</b></td>
+      <tr class="click" onclick="openReport(${js(r.id)})"><td>${withError(reportBadge(r.state), r.error)}</td><td><b>${esc(r.title || '작성 중')}</b></td>
         <td>${esc(batchName(r.batch_id))}</td><td>${fmtTime(r.created_at)}</td><td>${fmtTime(r.finished_at)}</td>
-        <td onclick="event.stopPropagation()"><a href="#" class="mono" title="executor 실행 상세 보기" onclick="event.preventDefault(); openExecution('${r.execution_id}')">${esc(r.execution_id.slice(0, 8))}</a></td></tr>`).join('')}</tbody></table>`
+        <td onclick="event.stopPropagation()"><a href="#" class="mono" title="executor 실행 상세 보기" onclick="event.preventDefault(); openExecution(${js(r.execution_id)})">${esc(r.execution_id.slice(0, 8))}</a></td></tr>`).join('')}</tbody></table>`
       : '<div class="muted">리포트가 없습니다. 배치 실행이 성공하면 자동으로 만들어집니다.</div>'}`;
 }
 
@@ -2056,7 +2060,7 @@ function drawReportHead(r) {
   const head = $('reportHead'); if (!head) return;
   const batch = (BT.batches.find(b => b.id === r.batch_id) || {}).name;
   head.innerHTML = `<span>${reportBadge(r.state)}</span><span>${batch ? `배치 <b>${esc(batch)}</b> · ` : ''}실행 ${short(r.execution_id)}${r.batch_run_id ? ` · run ${short(r.batch_run_id)}` : ''} · ${fmtTime(r.created_at)}</span>
-    ${r.state === 'FAILED' ? `<button class="btn" style="margin-left:auto" onclick="retryReport('${r.id}')">다시 시도</button>` : ''}
+    ${r.state === 'FAILED' ? `<button class="btn" style="margin-left:auto" onclick="retryReport(${js(r.id)})">다시 시도</button>` : ''}
     <button class="ghost" style="${r.state === 'FAILED' ? '' : 'margin-left:auto'}" onclick="showBatches()">목록으로</button>`;
   if (r.state === 'FAILED' && r.error) head.title = r.error;
 }
@@ -2172,7 +2176,7 @@ async function editWorkflow(id) {
       <textarea id="weDoc" rows="18" class="mono" style="width:100%;font-size:12px;margin-top:8px">${esc(JSON.stringify(w.document, null, 2))}</textarea>
       <div class="actions"><button class="btn" onclick="validateWorkflowDoc()">검증</button></div></details>
     <div id="weResult"></div>
-    <div class="actions"><button class="btn" onclick="openWorkflow('${id}')">취소</button><button class="btn primary" id="weSave" onclick="saveWorkflowEdit()">저장</button></div>`;
+    <div class="actions"><button class="btn" onclick="openWorkflow(${js(id)})">취소</button><button class="btn primary" id="weSave" onclick="saveWorkflowEdit()">저장</button></div>`;
 }
 // the document as edited, with the name and purpose fields written into it
 function editedDocument() {
@@ -2307,7 +2311,7 @@ function renderCatalog() {
   if (!$('wbCat') || !S.cat) return;
   const c = S.cat, more = (label, fn) => `<button class="ghost wb-more" onclick="${fn}">${label}</button>`;
   const tool = (t, showSkill) => {
-    const k = `${t.skill}/${t.name}`, d = c.detail[k], a = `'${esc(t.skill)}','${esc(t.name)}'`;
+    const k = `${t.skill}/${t.name}`, d = c.detail[k], a = `${js(t.skill)},${js(t.name)}`;
     return `<details class="wb-tool" data-k="${esc(k)}" ${d ? 'data-ready="1"' : ''} ${c.open.has(k) ? 'open' : ''} ontoggle="toggleTool(this, ${a})">
       <summary><span class="chip-sm ${t.execution === 'conditional' ? 'cond' : ''}">${t.execution === 'conditional' ? '조건부' : '항상'}</span>${showSkill ? `<span class="muted">${esc(t.skill)} ›</span>` : ''}<b>${esc(t.name)}</b>
         ${t.broken ? '<span class="badge" style="color:var(--bad)">사용 불가</span>' : `<button class="ghost wb-add" onclick="event.preventDefault();addCall(${a})">+ 추가</button>`}
@@ -2322,10 +2326,10 @@ function renderCatalog() {
   }
   $('wbCat').innerHTML = c.skills.map(sk => {
     const t = c.tools[sk.name];
-    return `<details class="wb-skill" data-k="${esc(sk.name)}" ${c.open.has(sk.name) ? 'open' : ''} ontoggle="toggleSkill(this, '${esc(sk.name)}')">
+    return `<details class="wb-skill" data-k="${esc(sk.name)}" ${c.open.has(sk.name) ? 'open' : ''} ontoggle="toggleSkill(this, ${js(sk.name)})">
       <summary><b>${esc(sk.name)}</b> <span class="muted">tool ${sk.tool_count}</span><div class="muted wb-sum">${esc(sk.description)}</div></summary>
-      ${t ? t.items.map(x => tool(x, false)).join('') + (t.next ? more(`tool 더 보기 (${t.items.length}/${sk.tool_count})`, `moreTools('${esc(sk.name)}')`) : '') : '<div class="muted" style="padding:6px 0">불러오는 중…</div>'}
-      <details class="wb-tool" ontoggle="if (this.open) skillBody(this, '${esc(sk.name)}')"><summary class="muted">skill 문서 전체 보기</summary><div class="wb-tool-body"><div class="muted">불러오는 중…</div></div></details>
+      ${t ? t.items.map(x => tool(x, false)).join('') + (t.next ? more(`tool 더 보기 (${t.items.length}/${sk.tool_count})`, `moreTools(${js(sk.name)})`) : '') : '<div class="muted" style="padding:6px 0">불러오는 중…</div>'}
+      <details class="wb-tool" ontoggle="if (this.open) skillBody(this, ${js(sk.name)})"><summary class="muted">skill 문서 전체 보기</summary><div class="wb-tool-body"><div class="muted">불러오는 중…</div></div></details>
     </details>`;
   }).join('') + (c.next ? more('skill 더 보기', 'moreSkills()') : '') || '<div class="muted">skill이 없습니다.</div>';
 }
@@ -2414,7 +2418,7 @@ async function searchPreview(id) {
   const w = await api(`/workflows/${id}`);
   const box = $('wfPreview');
   box.innerHTML = `<div class="wf-sec">추천 확인 <span class="muted" style="font-weight:400">· 채팅에서 이 질문을 하면 어떤 워크플로우가 추천되는지 봅니다 (공개된 것만 추천 대상)</span></div>
-     <div class="toolbar" style="display:flex;gap:8px"><input id="wpQuery" style="flex:1" value="${esc(w.user_queries[0] || '')}" onkeydown="if (event.key === 'Enter' && !event.isComposing) runPreview('${id}')"><button class="btn" onclick="runPreview('${id}')">검색</button></div>
+     <div class="toolbar" style="display:flex;gap:8px"><input id="wpQuery" style="flex:1" value="${esc(w.user_queries[0] || '')}" onkeydown="if (event.key === 'Enter' && !event.isComposing) runPreview(${js(id)})"><button class="btn" onclick="runPreview(${js(id)})">검색</button></div>
     <div id="wpResult"></div>`;
   box.scrollIntoView({ block: 'nearest' });
   runPreview(id);
@@ -2476,7 +2480,7 @@ const fmtTime = iso => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 function dur(a, b) { if (!a || !b) return ''; const s = (new Date(b) - new Date(a)) / 1000; return s < 60 ? `${s.toFixed(1)}초` : `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초`; }
-const short = id => id ? `<span class="mono" title="${esc(id)} (클릭하면 복사)" style="cursor:copy" onclick="event.stopPropagation();navigator.clipboard.writeText('${esc(id)}')">${esc(String(id).slice(0, 8))}</span>` : '<span class="muted">-</span>';
+const short = id => id ? `<span class="mono" title="${esc(id)} (클릭하면 복사)" style="cursor:copy" onclick="event.stopPropagation();navigator.clipboard.writeText(${js(id)})">${esc(String(id).slice(0, 8))}</span>` : '<span class="muted">-</span>';
 function statusBadge(st) {
   const cls = ['SUCCEEDED', 'COMPLETED', 'ACTIVE', 'AVAILABLE'].includes(st) ? 'ok' : ['FAILED', 'CANCELLED', 'OFFLINE', 'DISABLED'].includes(st) ? 'bad' : '';
   return `<span class="badge ${cls}">${esc(st || '-')}</span>`;
@@ -2577,7 +2581,7 @@ async function loadExecutions(more = false) {
   await ensureUsers(page.items.map(e => e.context?.user_id));
   const rows = page.items.map(e => {
     const c = e.context || {}, lc = e.lifecycle || {};
-    return `<tr class="click" onclick="openExecution('${esc(e.execution_id)}', '${esc(tenant)}')"><td>${statusWithReason(e.state?.status, e.state?.reason)}</td><td>${short(e.execution_id)}</td>
+    return `<tr class="click" onclick="openExecution(${js(e.execution_id)}, ${js(tenant)})"><td>${statusWithReason(e.state?.status, e.state?.reason)}</td><td>${short(e.execution_id)}</td>
       <td>${userLabel(c.user_id)}</td><td>${c.project_id ? (projectName(c.project_id) ? esc(projectName(c.project_id)) : short(c.project_id)) : '<span class="muted">-</span>'}<br>${short(c.session_id)}</td>
       <td>${esc(lc.operation_mode || '')}<br><span class="muted">${esc(e.trigger?.type || '')}</span></td><td>${e.step_count ?? ''}</td>
       <td>${fmtTime(lc.started_at || e.created_at)}</td><td>${lc.finished_at ? fmtTime(lc.finished_at) : '<span class="muted">진행 중</span>'}</td><td>${dur(lc.started_at, lc.finished_at)}</td></tr>`;
@@ -2593,8 +2597,8 @@ const EXEC_TABS = [['overview', '개요'], ['kernel', '커널·자원'], ['steps
 function openExecution(id, tenant = '', opts = {}) {
   SYS.exec = id; SYS.execTenant = tenant; SYS.execBack = opts.back || null;
   $('tkModal').classList.remove('open');
-  $('execTitle').innerHTML = `${SYS.execBack ? '<button class="ghost" title="이 실행을 연 런타임의 커널 목록으로" onclick="openTargetKernels(SYS.execBack.target, { kernel: SYS.execBack.kernel })">← 런타임 커널</button> ' : ''}실행 <span class="mono" style="font-size:13px;font-weight:400">${esc(id)}</span>${tenant ? ` <span class="badge">${esc(tenant)}</span>` : ''} <button class="ghost" title="복사" onclick="navigator.clipboard.writeText('${esc(id)}')">복사</button>`;
-  $('execTabs').innerHTML = EXEC_TABS.filter(([k]) => S.me.permissions?.execution_internals || !INTERNAL_EXEC_TABS.includes(k)).map(([k, label]) => `<button class="systab" data-ex="${k}" onclick="execTab('${k}')">${label}</button>`).join('');
+  $('execTitle').innerHTML = `${SYS.execBack ? '<button class="ghost" title="이 실행을 연 런타임의 커널 목록으로" onclick="openTargetKernels(SYS.execBack.target, { kernel: SYS.execBack.kernel })">← 런타임 커널</button> ' : ''}실행 <span class="mono" style="font-size:13px;font-weight:400">${esc(id)}</span>${tenant ? ` <span class="badge">${esc(tenant)}</span>` : ''} <button class="ghost" title="복사" onclick="navigator.clipboard.writeText(${js(id)})">복사</button>`;
+  $('execTabs').innerHTML = EXEC_TABS.filter(([k]) => S.me.permissions?.execution_internals || !INTERNAL_EXEC_TABS.includes(k)).map(([k, label]) => `<button class="systab" data-ex="${k}" onclick="execTab(${js(k)})">${label}</button>`).join('');
   $('execModal').classList.add('open'); execTab(opts.tab || 'overview');
 }
 // an artifact's page; tenant: the executor tenant it is in ('' = ours, honoured for admins only)
@@ -2678,7 +2682,7 @@ async function execKernel(base) {
     { k: 'Execution', here: true, body: `<b class="mono">${esc(String(e.execution_id).slice(0, 8))}</b>${statusBadge(e.state?.status)} <span class="muted">${esc(e.lifecycle?.operation_mode || '')} · ${esc(e.trigger?.type || '')}</span>` },
     { k: 'Runtime Target', body: u.target_id ? `<b>${t ? esc(t.name) : short(u.target_id)}</b>${t ? statusBadge(t.state?.status) : ''} <span class="muted">${esc(r.pool || '')} · ${esc(r.profile || '')}</span><br>`
         : '<b class="muted">배정 전</b><span class="muted">아직 런타임이 정해지지 않았습니다.</span>',
-      go: u.target_id && S.me.permissions?.system ? `openTargetKernels('${esc(u.target_id)}', { kernel: '${esc(u.kernel_id || '')}', back: { exec: '${esc(e.execution_id)}', tenant: '${esc(SYS.execTenant || '')}' } })` : '', goText: '이 런타임의 커널 전체' },
+      go: u.target_id && S.me.permissions?.system ? `openTargetKernels(${js(u.target_id)}, { kernel: ${js(u.kernel_id || '')}, back: { exec: ${js(e.execution_id)}, tenant: ${js(SYS.execTenant || '')} } })` : '', goText: '이 런타임의 커널 전체' },
     { k: 'Kernel', body: `<b class="mono" title="${esc(u.kernel_id || '')}">${u.kernel_id ? esc(u.kernel_id.slice(0, 8)) : '-'}</b>${kernelBadge(u.kernel_state)}${k?.execution_state ? ` <span class="muted">${esc(JUPYTER_STATE[k.execution_state] || k.execution_state)}</span>` : ''}` },
     { k: '자원 (지금)', body: k ? `<b>메모리 ${memText(k.memory_bytes)}</b>CPU 누적 ${cpuSec(k.cpu_seconds)} · 프로세스 ${k.process_count ?? '-'}개${cap && k.memory_bytes != null ? `${useBar(k.memory_bytes, cap)}<span class="muted">런타임 메모리 ${gb(cap)}의 ${(k.memory_bytes / cap * 100).toFixed(1)}%</span>` : ''}`
         : `<b class="muted">지금 값 없음</b><span class="muted">${esc(KERNEL_HINT[u.kernel_state] || '')}</span>` },
@@ -2719,7 +2723,7 @@ async function openTargetKernels(id, opts = {}) {
   const res = t?.resources || {}, mem = res.memory || {}, capacity = t?.capacity || {};
   const head = t ? `<div class="toolbar"><b style="font-size:15px">${esc(t.name)}</b><span class="badge">${esc(t.runtime?.pool || '')}</span>${statusBadge(t.state?.status)}
       <span class="mono muted">${esc(t.runtime?.connection_config?.endpoint || '')} · ${short(t.target_id)}</span></div>` : `<div class="toolbar"><b>target</b> ${short(id)}</div>`;
-  const again = `<a class="es-link" onclick="openTargetKernels('${esc(id)}', { kernel: SYS.tk.kernel, back: SYS.tk.back })">다시 읽기</a>`;
+  const again = `<a class="es-link" onclick="openTargetKernels(${js(id)}, { kernel: SYS.tk.kernel, back: SYS.tk.back })">다시 읽기</a>`;
   if (ks.failed) {
     const text = ks.failed.code === 'RUNTIME_UNAVAILABLE' ? '런타임이 응답하지 않아 커널을 읽지 못했습니다. 런타임 상태를 점검한 뒤 다시 읽어 보세요.' : ks.failed.code === 'RUNTIME_TARGET_NOT_FOUND' ? '등록이 삭제된 런타임입니다.' : (ks.failed.message || '커널 목록을 불러오지 못했습니다.');
     $('tkBody').innerHTML = `${head}<div class="reason-box bad"><b>${esc(text)}</b> <span class="mono muted">${esc(ks.failed.code || '')}</span></div><div>${again}</div>`;
@@ -2735,10 +2739,10 @@ async function openTargetKernels(id, opts = {}) {
     { k: '자원 (지금)', body: `<b>커널 메모리 합 ${memText(total)}</b>${cap ? `${useBar(total, cap)}<span class="muted">런타임 메모리 ${gb(mem.used_bytes ?? 0)} / ${gb(cap)} 사용 중</span>` : '<span class="muted">런타임 자원 정보 없음</span>'}` },
   ];
   const rows = items.map(k => {
-    const open = k.execution_id ? `openExecution('${esc(k.execution_id)}', '${esc(k.tenant_id || '')}', { tab: 'kernel', back: { target: '${esc(id)}', kernel: '${esc(k.kernel_id)}' } })` : '';
+    const open = k.execution_id ? `openExecution(${js(k.execution_id)}, ${js(k.tenant_id || '')}, { tab: 'kernel', back: { target: ${js(id)}, kernel: ${js(k.kernel_id)} } })` : '';
     return `<tr class="${open ? 'click' : ''} ${k.kernel_id === SYS.tk.kernel ? 'hl' : ''}" ${open ? `onclick="${open}"` : ''}><td>${short(k.kernel_id)}</td><td>${esc(JUPYTER_STATE[k.execution_state] || k.execution_state || '-')}</td><td>${k.process_count ?? '-'}</td>
       <td>${memText(k.memory_bytes)}${k.memory_bytes != null ? useBar(k.memory_bytes, top) : ''}</td><td>${cpuSec(k.cpu_seconds)}</td>
-      <td>${k.execution_id ? `${short(k.execution_id)} <span class="es-link">열기</span>${execCancelButton(k.execution_id, k.tenant_id || '', k.execution_status, k.memory_bytes, k.cpu_seconds, 'target')}` : `<span style="color:var(--bad)" title="이 커널을 쓰는 실행이 없습니다">남겨진 커널</span> <span class="acts" style="display:inline-flex"><button class="danger" title="실행이 잡고 있지 않고 15분 넘게 쓰이지 않은 커널만 지워집니다" onclick="deleteKernel('${esc(id)}', '${esc(k.kernel_id)}', ${k.memory_bytes ?? 'null'})">삭제</button></span>`}</td>
+      <td>${k.execution_id ? `${short(k.execution_id)} <span class="es-link">열기</span>${execCancelButton(k.execution_id, k.tenant_id || '', k.execution_status, k.memory_bytes, k.cpu_seconds, 'target')}` : `<span style="color:var(--bad)" title="이 커널을 쓰는 실행이 없습니다">남겨진 커널</span> <span class="acts" style="display:inline-flex"><button class="danger" title="실행이 잡고 있지 않고 15분 넘게 쓰이지 않은 커널만 지워집니다" onclick="deleteKernel(${js(id)}, ${js(k.kernel_id)}, ${k.memory_bytes ?? 'null'})">삭제</button></span>`}</td>
       <td class="mono">${esc(k.tenant_id || '-')}</td><td>${k.execution_status ? statusBadge(k.execution_status) : '<span class="muted">-</span>'}</td></tr>`;
   }).join('');
   $('tkBody').innerHTML = `${head}${SYS.tk.notice}${chain(nodes)}
@@ -2753,7 +2757,7 @@ function execCancelButton(id, tenant, status, memory, cpu, from) {
   if (!S.me.permissions?.system) return '';
   if (status === 'CANCEL_REQUESTED') return ' <span class="muted">취소 중</span>';
   if (!EXEC_CANCELLABLE.includes(status)) return '';
-  return ` <span class="acts" style="display:inline-flex"><button class="danger" title="이 실행을 취소하고 커널을 정리합니다" onclick="event.stopPropagation(); cancelExecution('${esc(id)}', '${esc(tenant)}', ${memory ?? 'null'}, ${cpu ?? 'null'}, '${from}')">실행 취소</button></span>`;
+  return ` <span class="acts" style="display:inline-flex"><button class="danger" title="이 실행을 취소하고 커널을 정리합니다" onclick="event.stopPropagation(); cancelExecution(${js(id)}, ${js(tenant)}, ${memory ?? 'null'}, ${cpu ?? 'null'}, ${js(from)})">실행 취소</button></span>`;
 }
 async function cancelExecution(id, tenant, memory, cpu, from) {
   const q = tenant ? `?tenant_id=${encodeURIComponent(tenant)}` : '';
@@ -2800,7 +2804,7 @@ async function deleteKernel(target, kernel, memory) {
     const e = err.api || {}, d = e.details?.[0] || {}, c = d.context || {};
     let text = esc(e.message || '삭제하지 못했습니다.');
     if (e.code === 'RUNTIME_KERNEL_DELETE_CONFLICT' && d.type === 'kernel_held')
-      text = `실행이 이 커널을 잡고 있어 지우지 않았습니다. 그 실행을 취소하면 커널이 정리됩니다.${c.execution_id ? ` <a class="es-link" onclick="openExecution('${esc(c.execution_id)}', '', { tab: 'kernel', back: { target: '${esc(target)}', kernel: '${esc(kernel)}' } })">실행 ${esc(String(c.execution_id).slice(0, 8))} 열기</a>` : ''}`;
+      text = `실행이 이 커널을 잡고 있어 지우지 않았습니다. 그 실행을 취소하면 커널이 정리됩니다.${c.execution_id ? ` <a class="es-link" onclick="openExecution(${js(c.execution_id)}, '', { tab: 'kernel', back: { target: ${js(target)}, kernel: ${js(kernel)} } })">실행 ${esc(String(c.execution_id).slice(0, 8))} 열기</a>` : ''}`;
     else if (e.code === 'RUNTIME_KERNEL_DELETE_CONFLICT' && d.type === 'kernel_recently_active')
       text = `최근에 쓰인 커널이라 지우지 않았습니다. ${c.min_idle_seconds != null && c.idle_seconds != null ? `약 ${cpuSec(Math.max(0, c.min_idle_seconds - c.idle_seconds))} 뒤에 다시 시도하세요 (마지막 활동 뒤 ${Math.round(c.min_idle_seconds / 60)}분이 지나야 지울 수 있습니다).` : '잠시 뒤 다시 시도하세요.'}`;
     else if (e.code === 'RUNTIME_UNAVAILABLE') text = 'Jupyter에 닿지 못해 아무것도 지우지 않았습니다. 잠시 뒤 다시 시도하세요.';
@@ -2828,8 +2832,8 @@ function runtimeCard(t) {
   const cpu = res.cpu || {}, mem = res.memory || {};
   const used = cap.active_execution_count ?? 0, max = cap.max_concurrent_executions || 0;
   const [pcls, plabel] = level(res.pressure_score || 0);
-  const act = (a, label, danger) => `<button class="${danger ? 'danger' : ''}" onclick="runtimeAction('${t.target_id}','${a}','${esc(t.name)}')">${label}</button>`;
-  return `<div class="rt" style="cursor:pointer" title="눌러서 수정" onclick="openRuntimeModal('${t.target_id}')">
+  const act = (a, label, danger) => `<button class="${danger ? 'danger' : ''}" onclick="runtimeAction(${js(t.target_id)},${js(a)},${js(t.name)})">${label}</button>`;
+  return `<div class="rt" style="cursor:pointer" title="눌러서 수정" onclick="openRuntimeModal(${js(t.target_id)})">
     <div class="rt-head"><b title="${esc(t.name)}">${esc(t.name)}</b><span class="pool-tag">${t.runtime.pool === 'BATCH' ? 'Batch' : 'Interactive'}</span>${statusBadge(st.status)}</div>
     <div class="rt-sub mono">${esc(t.runtime.connection_config?.endpoint || '')} · ${short(t.target_id)}${st.enabled ? '' : ' · 사용 중지'}</div>
     ${res.cpu ? `<div class="rt-gauges">
@@ -2837,10 +2841,10 @@ function runtimeCard(t) {
         ${ring(mem.utilization, '메모리', `${gb(mem.used_bytes ?? 0)} / ${gb(mem.capacity_bytes ?? 0)}`)}
         <div class="gauge"><div>부하<span class="v"><span class="lvl ${pcls}">${plabel}</span> ${((res.pressure_score || 0) * 100).toFixed(1)}%</span>프로세스 ${res.process_count ?? '-'}개</div></div>
       </div>` : `<div class="muted" style="font-size:13px">자원 정보 없음${res.last_error ? ` · ${esc(res.last_error)}` : ''}</div>`}
-    <div class="slots">실행 슬롯 <b style="color:var(--ink)">${used}</b> / ${max || '-'} 사용 중 · 세션 ${cap.active_session_count ?? 0} · <a class="es-link" style="color:var(--accent)" title="이 런타임의 커널과 각 커널을 쓰는 실행, 자원 사용량" onclick="event.stopPropagation();openTargetKernels('${t.target_id}')">커널·실행 보기</a>
+    <div class="slots">실행 슬롯 <b style="color:var(--ink)">${used}</b> / ${max || '-'} 사용 중 · 세션 ${cap.active_session_count ?? 0} · <a class="es-link" style="color:var(--accent)" title="이 런타임의 커널과 각 커널을 쓰는 실행, 자원 사용량" onclick="event.stopPropagation();openTargetKernels(${js(t.target_id)})">커널·실행 보기</a>
       <div class="bar"><span style="width:${max ? Math.max(used / max * 100, used ? 1 : 0) : 0}%"></span></div></div>
     <div class="rt-foot"><span title="${esc(res.source || '')}${res.estimated ? ' (추정)' : ''}">${res.fresh === false ? '⚠ 오래된 측정 · ' : ''}측정 ${fmtTime(res.observed_at || h.last_check_at)}</span>
-      <span class="acts" onclick="event.stopPropagation()"><button style="border-color:var(--accent);color:var(--accent)" title="이 런타임의 커널과 각 커널을 쓰는 실행, 자원 사용량" onclick="openTargetKernels('${t.target_id}')">커널</button>${act('probe', '점검')}${act('drain', '비우기', true)}${act('activate', '활성화')}${act('disable', '사용 중지', true)}${act('purge', '제거', true)}</span></div>
+      <span class="acts" onclick="event.stopPropagation()"><button style="border-color:var(--accent);color:var(--accent)" title="이 런타임의 커널과 각 커널을 쓰는 실행, 자원 사용량" onclick="openTargetKernels(${js(t.target_id)})">커널</button>${act('probe', '점검')}${act('drain', '비우기', true)}${act('activate', '활성화')}${act('disable', '사용 중지', true)}${act('purge', '제거', true)}</span></div>
     ${h.last_error ? `<div style="color:var(--bad);font-size:12px;margin-top:6px">${esc(h.last_error)}</div>` : ''}
   </div>`;
 }
@@ -2863,7 +2867,7 @@ async function renderRuntimes(quiet = false) {
     }).join('');
   const top = `<div class="rt-headrow"><div><b>런타임</b><span class="muted">executor가 분석 코드를 실행하는 Jupyter 서버</span></div>
       <button class="btn primary" onclick="openRuntimeModal()">+ 런타임 추가</button></div>
-    <div class="toolbar"><div class="seg">${POOLS.map(([k, label]) => `<button class="${k === pick ? 'on' : ''}" onclick="setPool('${k}')">${label}<span class="n">${count(k)}</span></button>`).join('')}</div>
+    <div class="toolbar"><div class="seg">${POOLS.map(([k, label]) => `<button class="${k === pick ? 'on' : ''}" onclick="setPool(${js(k)})">${label}<span class="n">${count(k)}</span></button>`).join('')}</div>
       <span class="refresh"><span class="muted">${fmtTime(new Date().toISOString())} 갱신</span>
         <button class="ghost" title="지금 새로 고침" onclick="renderRuntimes(true)">↻</button>
         <select onchange="setRefresh(+this.value)" title="자동 새로 고침 주기">${REFRESH.map(([sec, label]) => `<option value="${sec}" ${sec === SYS.refresh ? 'selected' : ''}>${label}</option>`).join('')}</select></span></div>${sections}`;
@@ -3065,8 +3069,8 @@ async function loadUsers() {
   $('userRows').innerHTML = users.length ? `<table class="tbl"><thead><tr><th>이름</th><th>사번</th><th>부서</th><th>ID</th><th>권한</th><th>상태</th><th></th></tr></thead><tbody>${users.map(u => `
     <tr><td><b>${esc(u.name)}</b></td><td>${esc(u.employee_id)}</td><td>${esc(u.department || '')}</td><td>${short(u.id)}</td>
       <td>${u.role === 'admin' ? '관리자' : '일반'}</td><td>${u.is_active ? statusBadge('ACTIVE').replace('ACTIVE', '활성') : '<span class="badge bad">비활성</span>'}${u.batches_disable_pending ? ' <span class="badge" title="pr-batch가 아직 답하지 않아 배치 끄기를 다시 시도하고 있습니다(5분 간격).">배치 끄기 재시도 대기</span>' : ''}</td>
-      <td style="white-space:nowrap"><button class="ghost" onclick="showUserBatches('${u.id}', '${esc(u.name)}')">배치 보기</button> ${u.id === S.me.user.id ? '<span class="muted">본인</span>' : `<button class="ghost" onclick="setUser('${u.id}', { role: '${u.role === 'admin' ? 'user' : 'admin'}' })">${u.role === 'admin' ? '일반으로' : '관리자로'}</button>
-        <button class="ghost" style="${u.is_active ? 'color:var(--bad)' : ''}" onclick="setUser('${u.id}', { is_active: ${!u.is_active} }, '${esc(u.name)}')">${u.is_active ? '비활성화' : '활성화'}</button>`}</td></tr>`).join('')}</tbody></table>`
+      <td style="white-space:nowrap"><button class="ghost" onclick="showUserBatches(${js(u.id)}, ${js(u.name)})">배치 보기</button> ${u.id === S.me.user.id ? '<span class="muted">본인</span>' : `<button class="ghost" onclick="setUser(${js(u.id)}, { role: '${u.role === 'admin' ? 'user' : 'admin'}' })">${u.role === 'admin' ? '일반으로' : '관리자로'}</button>
+        <button class="ghost" style="${u.is_active ? 'color:var(--bad)' : ''}" onclick="setUser(${js(u.id)}, { is_active: ${!u.is_active} }, ${js(u.name)})">${u.is_active ? '비활성화' : '활성화'}</button>`}</td></tr>`).join('')}</tbody></table>`
     : '<div class="muted">사용자가 없습니다.</div>';
   $('userRows').insertAdjacentHTML('beforeend', '<div id="userBatches" style="margin-top:16px"></div>');
 }
@@ -3189,9 +3193,9 @@ async function renderApiClients() {
       <tr><td><b>${esc(c.name)}</b>${c.description ? `<br><span class="muted">${esc(c.description)}</span>` : ''}</td><td class="mono">${esc(c.tenant)}</td><td class="mono">${c.owner_user_id ? esc(c.owner_user_id) : '<span class="badge bad" title="소유자가 없던 때 발급한 키입니다. 이 키로 오는 호출은 401로 거부됩니다. 폐기하고 소유자를 정해 새로 발급해 주세요.">없음 · 사용 불가</span>'}</td><td>${c.kind === 'master' ? '<span class="badge" title="executor·배치 조회가 그 tenant 전체를 봅니다(user_id 쿼리로 거르기). 다른 사용자의 실행을 취소할 수 있습니다. 그 밖의 쓰기는 소유자 이름으로 합니다.">마스터</span>' : '<span title="executor·배치 조회는 소유자 것만 봅니다.">일반</span>'}</td><td class="mono">${esc(c.key_prefix)}…</td>
         <td>${c.status === 'active' ? statusBadge('ACTIVE').replace('ACTIVE', CLIENT_STATE.active) : `<span class="badge ${c.status === 'revoked' ? 'bad' : ''}">${CLIENT_STATE[c.status] || esc(c.status)}</span>`}${c.batches_disable_pending ? ' <span class="badge" title="tenant의 키가 모두 폐기되어 pr-batch에 배치 끄기를 알리는 중입니다. 답이 없어 5분 간격으로 다시 시도합니다.">배치 끄기 재시도 대기</span>' : ''}</td>
         <td>${c.last_used_at ? fmtTime(c.last_used_at) : '<span class="muted">-</span>'}</td><td>${fmtTime(c.created_at)}</td>
-        <td style="white-space:nowrap">${c.status !== 'revoked' ? `${c.owner_user_id ? `<button class="ghost" title="같은 이름·tenant·소유자·종류로 새 키를 발급합니다. 지금 키는 바로 끊깁니다." onclick="reissueClient('${c.id}', '${esc(c.name)}')">재발급</button>` : ''}
-          <button class="ghost" style="color:var(--bad)" onclick="clientAction('${c.id}', 'revoke', '${esc(c.name)}')">폐기</button>
-          <button class="ghost" style="color:var(--bad)" onclick="revokeTenant('${esc(c.tenant)}')">tenant 전체 폐기</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+        <td style="white-space:nowrap">${c.status !== 'revoked' ? `${c.owner_user_id ? `<button class="ghost" title="같은 이름·tenant·소유자·종류로 새 키를 발급합니다. 지금 키는 바로 끊깁니다." onclick="reissueClient(${js(c.id)}, ${js(c.name)})">재발급</button>` : ''}
+          <button class="ghost" style="color:var(--bad)" onclick="clientAction(${js(c.id)}, 'revoke', ${js(c.name)})">폐기</button>
+          <button class="ghost" style="color:var(--bad)" onclick="revokeTenant(${js(c.tenant)})">tenant 전체 폐기</button>` : ''}</td></tr>`).join('')}</tbody></table>`
       : '<div class="muted">발급한 키가 없습니다.</div>'}`;
 }
 function showIssuedKey(key, title, state) {
