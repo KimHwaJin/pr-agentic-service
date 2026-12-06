@@ -57,7 +57,7 @@ key는 `standard`(일반키, 기본값) 또는 `master`(마스터키)입니다. 
 
 | | 일반키 | 마스터키 |
 | --- | --- | --- |
-| `GET /executions` | key 소유자의 실행만 | tenant 전체 |
+| `GET /executions`, `GET /artifacts` | key 소유자의 것만 | tenant 전체 |
 | 쿼리 `user_id` | 선택. 보내면 key의 소유자와 같아야 하고, 다르면 `403 FORBIDDEN` | 그 사용자 것으로 거릅니다 |
 | 상세 경로 (`/executions/{id}/…`, `/artifacts/{id}…`) | 남의 실행 → `404` | tenant 안의 모든 실행 |
 | 쓰기 | key의 소유자로 | key의 소유자로 (예외 하나: `POST /executions/{id}/cancel`은 같은 tenant의 다른 사용자 실행도 취소) |
@@ -141,6 +141,7 @@ GET  /executions/{id}            SUCCEEDED / FAILED 까지
   - 끝난 실행은 `409`입니다. 이미 `CANCEL_REQUESTED`인 실행은 현재 상태를 돌려줍니다.
   - 취소되면 실행 중인 step은 `CANCELLED`, 시작 전 step은 `SKIPPED`가 됩니다.
 - `POST /executions/{id}/retry` `{"idempotency_key"}`: `FAILED`이고 `retry.strategy`가 `NOT_RETRYABLE`이 아닌 SINGLE 실행에만 됩니다. **같은** `execution_id`로 `retry.from_sequence`부터 다시 돌립니다. 아니면 `409`입니다. MULTI는 고친 operation을 추가합니다.
+- 관리자가 기록을 정리한 실행은 `records_purged_at`에 그 시각이 있습니다. 이런 실행은 retry할 수 없고, steps·events·result는 빈 목록으로 옵니다. 아티팩트는 그대로 받을 수 있습니다.
 
 ### 4.4 폴링과 이벤트
 
@@ -176,6 +177,7 @@ GET  /executions/{id}            SUCCEEDED / FAILED 까지
    - `page = {start_index, limit, total_count, has_more}`, `limit`은 1~200입니다.
 4. 파일:
    - `GET /executions/{id}/artifacts`: 아티팩트 목록(limit 1~1000).
+   - `GET /artifacts`: 실행을 넘나드는 아티팩트 목록, 최신순. `project_id`, `session_id`, `execution_id`, `status`(`AVAILABLE`, `INCOMPLETE`, `DELETED`), `created_after`, `created_before`로 거릅니다(limit 1~1000). 각 항목의 `produced_by.execution_id`가 만든 실행입니다.
    - `GET /artifacts/{artifact_id}`: 아티팩트 하나의 메타데이터.
    - `GET /artifacts/{artifact_id}/content`: 내용 바이트. `Content-Type`은 파일 형식, `Content-Disposition`에 파일 이름, `ETag`는 SHA-256입니다.
    - 실행 노트북(`type: NOTEBOOK`)은 처음부터 있고, 실행 중에도 받을 수 있습니다.
@@ -266,8 +268,9 @@ GET  /executions/{id}            SUCCEEDED / FAILED 까지
 | 17 | POST | `/executions/{execution_id}/finalize` | `ExecutionFinalizeRequest` | 202 `ExecutionCommandResponse` |
 | 18 | POST | `/executions/{execution_id}/cancel` | `ExecutionCancelRequest` | 202 `ExecutionCommandResponse` |
 | 19 | POST | `/executions/{execution_id}/retry` | `ExecutionRetryRequest` | 202 `ExecutionCommandResponse` |
-| 20 | GET | `/artifacts/{artifact_id}` | – | 200 `ExecutionArtifactResponse` |
-| 21 | GET | `/artifacts/{artifact_id}/content` | – | 200 파일 바이트 |
+| 20 | GET | `/artifacts?user_id=&project_id=&session_id=&execution_id=&status=&created_after=&created_before=&cursor=&limit=` | – | 200 `ExecutionArtifactPageResponse` |
+| 21 | GET | `/artifacts/{artifact_id}` | – | 200 `ExecutionArtifactResponse` |
+| 22 | GET | `/artifacts/{artifact_id}/content` | – | 200 파일 바이트 |
 
 상태:
 
@@ -773,6 +776,7 @@ interface ExecutionResponse {
   recovery: RecoveryResponse;
   deadlines: DeadlinesResponse;
   lifecycle: ExecutionLifecycleResponse;
+  records_purged_at?: string | null;
 }
 interface ExecutionResultExecutionResponse {
   execution_id: string;

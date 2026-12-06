@@ -55,7 +55,7 @@ A key is `standard` (default) or `master`. The kind changes **only what reads re
 
 | | standard key | master key |
 | --- | --- | --- |
-| `GET /executions` | only the key owner's executions | the whole tenant |
+| `GET /executions`, `GET /artifacts` | only the key owner's | the whole tenant |
 | query `user_id` | optional; if sent it must be the key's owner, else `403 FORBIDDEN` | narrows the list to that user |
 | detail routes (`/executions/{id}/…`, `/artifacts/{id}…`) | someone else's execution → `404` | any execution in the tenant |
 | writes | made as the key's owner | made as the key's owner (the one exception: `POST /executions/{id}/cancel` also stops another user's execution of the same tenant) |
@@ -139,6 +139,7 @@ GET  /executions/{id}            until SUCCEEDED / FAILED
   - A terminal execution returns `409`. An execution already in `CANCEL_REQUESTED` returns its current state.
   - After cancelling, running steps become `CANCELLED` and steps not yet started become `SKIPPED`.
 - `POST /executions/{id}/retry` `{"idempotency_key"}`: only for a SINGLE execution in `FAILED` whose `retry.strategy` is not `NOT_RETRYABLE`. It reruns under the **same** `execution_id`, starting at `retry.from_sequence`. Otherwise it returns `409`. For MULTI, add a fixed operation instead.
+- An execution whose records an administrator purged carries that time in `records_purged_at`. It cannot be retried, and its steps, events and result come back empty. Its artifacts can still be downloaded.
 
 ### 4.4 Polling and events
 
@@ -174,6 +175,7 @@ Ignore unknown `event_type`s; new ones may be added.
    - `page = {start_index, limit, total_count, has_more}`, and `limit` is 1–200.
 4. Files:
    - `GET /executions/{id}/artifacts` lists the artifacts (limit 1–1000).
+   - `GET /artifacts` lists artifacts across executions, newest first, filtered by `project_id`, `session_id`, `execution_id`, `status` (`AVAILABLE`, `INCOMPLETE`, `DELETED`), `created_after`, `created_before` (limit 1–1000). Each item names its execution in `produced_by.execution_id`.
    - `GET /artifacts/{artifact_id}` returns one artifact's metadata.
    - `GET /artifacts/{artifact_id}/content` returns the bytes. `Content-Type` is the file's type, `Content-Disposition` carries the file name and `ETag` is the SHA-256.
    - The execution notebook (`type: NOTEBOOK`) exists from the start and can be fetched while the execution runs.
@@ -264,8 +266,9 @@ All paths are under `/api/v1/executor`.
 | 17 | POST | `/executions/{execution_id}/finalize` | `ExecutionFinalizeRequest` | 202 `ExecutionCommandResponse` |
 | 18 | POST | `/executions/{execution_id}/cancel` | `ExecutionCancelRequest` | 202 `ExecutionCommandResponse` |
 | 19 | POST | `/executions/{execution_id}/retry` | `ExecutionRetryRequest` | 202 `ExecutionCommandResponse` |
-| 20 | GET | `/artifacts/{artifact_id}` | – | 200 `ExecutionArtifactResponse` |
-| 21 | GET | `/artifacts/{artifact_id}/content` | – | 200 file bytes |
+| 20 | GET | `/artifacts?user_id=&project_id=&session_id=&execution_id=&status=&created_after=&created_before=&cursor=&limit=` | – | 200 `ExecutionArtifactPageResponse` |
+| 21 | GET | `/artifacts/{artifact_id}` | – | 200 `ExecutionArtifactResponse` |
+| 22 | GET | `/artifacts/{artifact_id}/content` | – | 200 file bytes |
 
 States:
 
@@ -769,6 +772,7 @@ interface ExecutionResponse {
   recovery: RecoveryResponse;
   deadlines: DeadlinesResponse;
   lifecycle: ExecutionLifecycleResponse;
+  records_purged_at?: string | null;
 }
 interface ExecutionResultExecutionResponse {
   execution_id: string;

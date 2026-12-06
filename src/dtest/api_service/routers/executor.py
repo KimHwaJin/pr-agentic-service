@@ -21,6 +21,7 @@ The executor gets our key and identity headers made here from what we
 verified, never the caller's own ``X-*`` headers.
 """
 
+import json
 import logging
 import re
 from dataclasses import replace
@@ -67,9 +68,12 @@ E = rf"executions/(?P<execution>{UUID})"
 # as it is, so nothing that would end the path there
 STREAM = rf"event-streams/{TENANT.pattern}"
 # what the browser may do: list / execution (membership), admin (admins),
-# ops (admins, with the executor's operator key), cancel (admins, made
-# here: ``_cancel``); None = not at all
-Sso = Literal["list", "execution", "admin", "ops", "cancel"] | None
+# admin_list (admins, a list their ``user_id`` filter narrows), ops
+# (admins, with the executor's operator key), cancel (admins, made here:
+# ``_cancel``); None = not at all
+Sso = (
+    Literal["list", "execution", "admin", "admin_list", "ops", "cancel"] | None
+)
 # (method, path pattern, browser access, open to key callers)
 _ALLOWED: list[tuple[str, str, Sso, bool]] = [
     ("GET", r"executions", "list", True),
@@ -95,6 +99,10 @@ _ALLOWED: list[tuple[str, str, Sso, bool]] = [
     ("POST", rf"{E}/cancel", "cancel", True),
     ("POST", rf"{E}/retry", None, True),
     ("POST", rf"{E}/artifacts", None, True),
+    # artifacts across executions: a key caller's as its executions are
+    # (``gateway_scope``); in the browser, administrators only, since a
+    # project or session filter would need a membership check of its own
+    ("GET", r"artifacts", "admin_list", True),
     ("GET", rf"artifacts/{UUID}", None, True),
     ("GET", rf"artifacts/{UUID}/content", None, True),
     # retry history and internal diagnostics: our administrators only
@@ -137,10 +145,27 @@ _ALLOWED: list[tuple[str, str, Sso, bool]] = [
     ("POST", r"maintenance/drain", "ops", False),
     ("POST", r"maintenance/activate", "ops", False),
     ("POST", r"maintenance/runs", "ops", False),
+    # removing finished executions' data (``dry_run`` counts first); the
+    # body names the tenant, users and time range as the admin sent it
+    ("POST", r"maintenance/execution-purges", "ops", False),
 ]
 ROUTES = [(m, re.compile(p), s, k) for m, p, s, k in _ALLOWED]
 # a master key's cancel reaches every user's execution of its tenant
 CANCEL = re.compile(rf"{E}/cancel")
+PURGE = re.compile(r"maintenance/execution-purges")
+
+
+def _purge_in_a_tenant(body: bytes | None, ours: str) -> bytes | None:
+    """A purge body without ``tenant_id`` names ours: the executor would
+    otherwise take every tenant's executions the other filters select.
+    Anything not a JSON object goes on as it is (the executor's 422)."""
+    try:
+        request = json.loads(body or b"")
+    except ValueError:
+        return body
+    if not isinstance(request, dict) or request.get("tenant_id"):
+        return body
+    return json.dumps({**request, "tenant_id": ours}).encode()
 
 
 def _readable(pattern: str) -> str:
@@ -232,7 +257,7 @@ async def _for_user(
     }
     # operator calls name the admin (the executor records X-User-Id)
     who = Identity(user_id=user.id) if access == "ops" else SYSTEM
-    if access in {"admin", "ops"} and user.role != "admin":
+    if access in {"admin", "admin_list", "ops"} and user.role != "admin":
         raise HTTPException(403, "Administrator only.")
     executor = services.executor
     # operator calls need the executor's operator key
@@ -245,7 +270,9 @@ async def _for_user(
     if access == "list" and user.role != "admin":
         await scope_execution_list(services, user, params)
         who = Identity(user_id=user.id)
-    elif access == "list" and (wanted := request.query_params.get("user_id")):
+    elif access in {"list", "admin_list"} and (
+        wanted := request.query_params.get("user_id")
+    ):
         # an admin's user filter: the executor filters by X-User-Id now
         if not USER_ID.fullmatch(wanted.lower()):
             raise HTTPException(422, "user_id is malformed.")
@@ -254,10 +281,17 @@ async def _for_user(
         await check_execution(services, user, match["execution"])
     # an admin may read another tenant's executions (our key may act for
     # every tenant); everyone else always reads ours
-    if user.role == "admin" and access in {"list", "execution", "admin"}:
+    if user.role == "admin" and access in {
+        "list",
+        "execution",
+        "admin",
+        "admin_list",
+    }:
         if tenant := admin_tenant(request.query_params.get("tenant_id")):
             who = replace(who, tenant=tenant)
     body = await request.body() if request.method == "POST" else None
+    if PURGE.fullmatch(path.strip("/")):
+        body = _purge_in_a_tenant(body, services.settings.executor_tenant_id)
     headers = services.executor.headers(who, admin=access == "ops")
     return await _forward(
         services, request.method, path, params, body, headers
