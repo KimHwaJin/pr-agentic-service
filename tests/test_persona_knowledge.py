@@ -38,7 +38,16 @@ class _Request:
         return changes
 
 
-def _call(agent, monkeypatch, memory=True):
+class _Memory:
+    def __init__(self, sections=()):
+        self.sections, self.reads = list(sections), 0
+
+    async def contents(self, project_id):
+        self.reads += 1
+        return self.sections
+
+
+def _call(agent, monkeypatch, memory=True, store=None, cache=None):
     async def same(messages, ctx):
         return messages
 
@@ -48,8 +57,10 @@ def _call(agent, monkeypatch, memory=True):
         code_level=3,
         project_prompt="",
         memory=memory,
-        cache={},
+        project_id="p",
+        cache={} if cache is None else cache,
         services=SimpleNamespace(
+            memory=store or _Memory(),
             skills=lambda root: _Index(INDEXES[root]),
             settings=SimpleNamespace(
                 plan_recommend_mode="mixed", plan_candidates=3
@@ -137,3 +148,21 @@ def test_knowledge_read_by_main_stays_visible_to_the_analyst():
     for_main = _isolate(messages, "main")
     assert for_main[1].content == "A100 = 제품 A"
     assert for_main[2].content != "skill body"
+
+
+def test_memory_is_read_again_when_a_resumed_turn_has_no_cache(monkeypatch):
+    """A resume skips before_agent and gets a new RunContext: the model call
+    reads the project memory itself."""
+    memory = _Memory([{"title": "Overview", "content": "매출은 VAT 제외"}])
+    request = _call("main", monkeypatch, store=memory)
+    assert "매출은 VAT 제외" in request["system_message"].content
+    assert memory.reads == 1
+
+
+def test_memory_read_at_turn_start_is_not_read_again(monkeypatch):
+    memory = _Memory([{"title": "Overview", "content": "새 내용"}])
+    request = _call(
+        "main", monkeypatch, store=memory, cache={"memory": "# 이전 메모리"}
+    )
+    assert "# 이전 메모리" in request["system_message"].content
+    assert memory.reads == 0

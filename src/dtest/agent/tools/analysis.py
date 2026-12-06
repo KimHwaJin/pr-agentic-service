@@ -38,6 +38,7 @@ from src.dtest.agent.codegen import (
     SETUP,
     SETUP_TOOL,
     custom_step_code,
+    observable,
     parse_observations,
     setup_step,
     tool_step_code,
@@ -171,6 +172,42 @@ def _source_folder(runtime: Runtime, tool: str) -> str:
             if call["id"] == runtime.tool_call_id:
                 return _owner(runtime).folder(number, tool)
     return _owner(runtime).folder(number + 1, tool)
+
+
+async def _claim_folder(runtime: Runtime, tool: str) -> str:
+    """``_source_folder``, made unique within the run.
+
+    Summarizing mid-turn can drop this turn's user message, and the count
+    then starts over: a later call would get an earlier call's folder and,
+    the files being write-once, run that call's code. Each folder is
+    claimed in the store by the tool call that took it first; a call that
+    finds it taken moves on to the next number. A re-run of the same call
+    gets the folder it claimed (``_once``).
+    """
+
+    async def claim() -> str:
+        store = runtime.store
+        assert store is not None, "the agent graph is compiled with a store"
+        namespace = (TOOL_EFFECTS, runtime.context.run_id)
+        folder = _source_folder(runtime, tool)
+        number = int(folder.rsplit("/", 1)[1].split("-", 1)[0])
+        while True:
+            key = f"folder:{folder}"
+            item = await store.aget(namespace, key)
+            if item is None:
+                await store.aput(
+                    namespace,
+                    key,
+                    {"tool_call_id": runtime.tool_call_id},
+                    index=False,
+                )
+                return folder
+            if item.value.get("tool_call_id") == runtime.tool_call_id:
+                return folder
+            number += 1
+            folder = _owner(runtime).folder(number, tool)
+
+    return await _once(runtime, f"folder:{tool}", claim)
 
 
 def _key(runtime: Runtime, suffix: str) -> str:
@@ -1133,8 +1170,15 @@ async def run_plan(
         return _reply(runtime, STATIC_FAILED, plan=plan)
     execution = runtime.state.get("execution")
     if execution and execution.get("alive"):
-        status = (await ctx.services.executor.get(execution["id"]))["state"]
-        if status["status"] != "WAITING_FOR_OPERATION":  # the wait expired
+
+        async def waiting() -> bool:
+            state = (await ctx.services.executor.get(execution["id"]))["state"]
+            return state["status"] == "WAITING_FOR_OPERATION"
+
+        # Asked on the first pass only: a re-run after this call's own
+        # operation (resumed when it finished, possibly after the kernel
+        # left) must take the same path to read that operation's result.
+        if not await _once(runtime, "kernel_alive", waiting):  # wait expired
             execution = {**execution, "alive": False}
     done = [k for k, s in plan["calls"].items() if s["status"] == "succeeded"]
     if done and not (execution and execution.get("alive")):
@@ -1177,7 +1221,7 @@ async def run_plan(
     tools = ctx.services.tool_catalog()
     timeout = ctx.services.settings.executor_step_timeout_seconds
     producers = {c.key: c.tool for c in spec.calls(plan["document"])}
-    folder = _source_folder(runtime, "run_plan")
+    folder = await _claim_folder(runtime, "run_plan")
     steps, labels = [], []
     for sequence, call in enumerate(segment, start=1):
         code = tool_step_code(call, plan["input_values"], tools, producers)
@@ -1294,6 +1338,12 @@ async def run_custom_code(
             "설명하고 마치세요. 다른 분석이 필요하면 새 계획을 "
             "propose_plans로 제안하세요.",
         )
+    if bad := [name for name in observe or [] if not observable(name)]:
+        return _reply(
+            runtime,
+            f"observe에는 변수 이름만 넣을 수 있습니다: {bad!r}. 식이나 "
+            "속성 접근이 필요하면 code 안에서 변수에 담고 그 이름을 넣으세요.",
+        )
     answer = interrupt(
         {
             "type": "code_approval",
@@ -1316,7 +1366,7 @@ async def run_custom_code(
     )
     custom_id = f"custom-{len(plan.get('custom', [])) + 1}"
     timeout = ctx.services.settings.executor_step_timeout_seconds
-    folder = _source_folder(runtime, "run_custom_code")
+    folder = await _claim_folder(runtime, "run_custom_code")
     source = await ctx.services.code_sources.write(
         custom_step_code(code, observe or []),
         owner=_owner(runtime),
