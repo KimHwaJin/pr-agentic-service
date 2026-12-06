@@ -6,6 +6,7 @@ observation helper, so tool cells carry only the tool and its call.
 """
 
 import json
+import keyword
 from typing import Any
 
 from core.assets import ToolCatalog
@@ -192,7 +193,19 @@ def setup_step(source: dict[str, str], timeout: int | None) -> dict[str, Any]:
     }
 
 
+def observable(name: object) -> bool:
+    """A name ``observe`` may hold: a plain variable, nothing to evaluate."""
+    return (
+        isinstance(name, str)
+        and name.isidentifier()
+        and not keyword.iskeyword(name)
+    )
+
+
 def custom_step_code(code: str, observe: list[str]) -> str:
+    # the user approved ``code`` alone: what is added must only read names
+    if bad := [name for name in observe if not observable(name)]:
+        raise ValueError(f"not variable names: {bad!r}")
     lines = [code.rstrip(), ""]
     lines += [f"_agentic_observe({name!r}, {name})" for name in observe]
     return "\n".join(lines) + "\n"

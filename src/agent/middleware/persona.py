@@ -114,6 +114,13 @@ PLAN_RECOMMEND = {
 }
 
 
+async def _load_memory(ctx: RunContext) -> None:
+    """The project memory section of the system prompt, once per claim."""
+    ctx.cache["memory"] = render_for_prompt(
+        await ctx.services.memory.contents(ctx.project_id)
+    )
+
+
 class PersonaMiddleware(AgentMiddleware[AnalysisState, RunContext]):
     state_schema = AnalysisState
 
@@ -123,10 +130,7 @@ class PersonaMiddleware(AgentMiddleware[AnalysisState, RunContext]):
     async def abefore_agent(
         self, state: AnalysisState, runtime
     ) -> dict[str, Any] | None:
-        ctx: RunContext = runtime.context
-        ctx.cache["memory"] = render_for_prompt(
-            await ctx.services.memory.contents(ctx.project_id)
-        )
+        await _load_memory(runtime.context)
         return {
             "active_agent": state.get("active_agent") or "main",
             "nudges": 0,
@@ -181,6 +185,10 @@ class PersonaMiddleware(AgentMiddleware[AnalysisState, RunContext]):
         ],
     ) -> ModelResponse:
         ctx = request.runtime.context
+        if "memory" not in ctx.cache:
+            # resumed after an interrupt: before_agent ran in another claim,
+            # whose RunContext (and cache) is gone
+            await _load_memory(ctx)
         persona = request.state.get("active_agent") or "main"
         prompt = self._prompt(persona)
         allowed = set(PERSONA_TOOLS[persona])
