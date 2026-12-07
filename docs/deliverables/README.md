@@ -4,7 +4,7 @@
 
 | 번호 | 산출물 | 파일 | 그림 원본 |
 | --- | --- | --- | --- |
-| 1 | 전체 시스템 구성도 | `01-system-architecture.md` | `diagrams/01-system-architecture.drawio` |
+| 1 | 전체 시스템 구성도 | `01-system-architecture.md`, `01-system-architecture.pptx` (PPT 도형, Jupyter 런타임 포함) | `diagrams/01-system-architecture.drawio` |
 | 2 | 프로그램 목록 (Agent workflow) | `02-program-list.xlsx` | `diagrams/02-agent-workflow.drawio` |
 | 3 | 프로그램 명세서 (Agent Graph) | `03-program-spec.md` | `diagrams/03-agent-graph.drawio` |
 | 4 | 논리 ERD | `04-erd-logical.md`, `04-erd-logical.pptx` | `diagrams/04-erd-logical.drawio` |
@@ -15,6 +15,7 @@
 
 - `diagrams/export/`는 그림의 PNG, SVG 미리보기입니다. 문서 본문은 이 PNG를 참조합니다.
 - `tools/`는 그림과 Excel을 만든 스크립트입니다. ERD와 Table 정의서는 `docs/handover/03-db-physical.md`를 읽어 만듭니다.
+- 전체 시스템 구성도 PPT는 `tools/build_arch_pptx.py`로 만듭니다(`python3 build_arch_pptx.py <출력.pptx>`, python-pptx).
 - 운영자 메뉴얼 PPT는 `tools/build_ops_pptx.js`로 만듭니다(pptxgenjs).
 - 사용자 메뉴얼 PPT는 `tools/build_user_pptx.js`로 만듭니다(`tools` 폴더에서 `node build_user_pptx.js <출력.pptx>`). 부록 A의 점선 상자는 실제 화면 그림을 넣을 자리입니다.
 - ERD와 Table 정의서는 앱 테이블 19개와 LangGraph, Alembic 테이블 7개, 모두 26개 테이블의 컬럼 233개를 빠짐없이 싣습니다. 한글 속성명과 LangGraph 테이블 정의는 `tools/names.py`에 있습니다.
