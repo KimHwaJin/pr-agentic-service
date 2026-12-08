@@ -1,0 +1,134 @@
+# executor 게이트웨이 부하 테스트 (Locust)
+
+우리 서비스의 executor 게이트웨이(`/api/v1/executor/...`)를 거쳐 executor를 호출하는 경로만 재는 도구입니다. 서비스 코드와 따로 떨어져 있고 이미지에 들어가지 않습니다.
+
+- 모든 호출은 `X-Api-Key` 하나로 들어갑니다. 사용자는 그 키의 소유자입니다(`X-User-Id`를 보내지 않음).
+- 우리 API(`/users/me`, 세션, 채팅)를 부르지 않으므로 **다른 테넌트 키로도** 돌릴 수 있습니다. LLM은 쓰지 않습니다.
+- 대화·분석 턴, 배치까지 섞어 재려면 저장소의 `locust/`를 씁니다(우리 테넌트 키 전용).
+
+## 시나리오
+
+`LOADTEST_SCENARIO`로 고릅니다.
+
+| 값 | 하는 일 | 재는 것 |
+| --- | --- | --- |
+| `read` (기본) | 끝난 실행을 조회 한 번(상태 60%, 목록 20%, result·steps·events 20%) | 런타임을 쓰지 않는 조회 수용량 |
+| `submit` | `pass` 한 줄을 제출하고 202를 받으면 바로 취소 | 제출 경로. 끝나기를 기다리지 않음 |
+| `run` | 코드를 제출하고 끝날 때까지 상태를 조회 | 런타임 슬롯까지 포함한 실행 한 건의 시간 |
+| `mixed` | 조회 10, 제출 1, 실행 1의 비율 | 실사용에 가까운 혼합 |
+
+비율을 직접 정하려면 `LOADTEST_READ_WEIGHT`, `LOADTEST_SUBMIT_WEIGHT`, `LOADTEST_RUN_WEIGHT`를 줍니다(시나리오보다 우선, 0이면 그 동작을 하지 않음).
+
+`read`와 `mixed`는 조회할 끝난 실행이 필요합니다. 키 소유자의 `SUCCEEDED` 실행이 `LOADTEST_SEED_EXECUTIONS`개보다 적으면 시작할 때 `pass` 실행을 만들어 채웁니다.
+
+## 준비
+
+1. Python 3.10 이상이 있는 PC에서 설치합니다.
+   ```bash
+   pip install -r loadtest/executor-gateway/requirements.txt
+   ```
+2. 키를 발급받습니다(콘솔 **시스템 > API 키**). 키 하나가 한 사람이므로, 여러 사용자로 재려면 사번마다 키를 발급해 여러 개를 줍니다. 가상 사용자 수가 키 수보다 많으면 키를 돌려 씁니다.
+3. 주소와 키를 환경 변수로 줍니다. **키 원문은 커밋하지 않습니다.**
+   ```bash
+   export LOADTEST_HOST="https://<host>"
+   export LOADTEST_API_KEY="<키 원문>"
+   # 여러 개면: export LOADTEST_API_KEYS="<키1>,<키2>,<키3>"
+   ```
+   ```powershell
+   $env:LOADTEST_HOST = "https://<host>"
+   $env:LOADTEST_API_KEY = "<키 원문>"
+   ```
+   매번 넣기 싫으면 `.env.example`을 같은 폴더의 `.env`로 복사해 적습니다. `.env`와 `keys*.txt`, 결과 파일(`results/`, `*.html`, `*.csv`)은 `.gitignore`로 커밋에서 빠집니다.
+
+## 실행
+
+저장소 루트에서 실행합니다. PowerShell에서는 `export NAME=값` 대신 `$env:NAME = "값"`을 쓰고 경로의 `/`를 그대로 둬도 됩니다.
+
+**1) 한 명으로 먼저 확인** (실패가 0인지)
+```bash
+LOADTEST_SCENARIO=mixed locust -f loadtest/executor-gateway/locustfile.py --headless -u 1 -t 1m
+```
+
+**2) 화면으로 보면서**
+```bash
+locust -f loadtest/executor-gateway/locustfile.py
+```
+브라우저에서 `http://localhost:8089`를 열어 사용자 수와 초당 증가 수를 넣고 시작합니다.
+
+**3) 고정 부하로 보고서 남기기** (예: 30명, 초당 5명씩 증가, 5분)
+```bash
+mkdir -p loadtest/executor-gateway/results
+LOADTEST_SCENARIO=read locust -f loadtest/executor-gateway/locustfile.py --headless \
+  -u 30 -r 5 -t 5m \
+  --html loadtest/executor-gateway/results/read.html --csv loadtest/executor-gateway/results/read
+```
+
+**4) 계단식으로 한계 찾기** (`-u`, `-r`, `-t` 없이)
+```bash
+# 조회 전용: 30초마다 25명씩 150명까지
+LOADTEST_SCENARIO=read LOADTEST_STEP_USERS=25 LOADTEST_STEP_SECONDS=30 LOADTEST_MAX_USERS=150 \
+  locust -f loadtest/executor-gateway/locustfile.py --headless \
+  --csv loadtest/executor-gateway/results/s1 --csv-full-history
+
+# 제출 전용: 30초마다 10명씩 60명까지
+LOADTEST_SCENARIO=submit LOADTEST_STEP_USERS=10 LOADTEST_STEP_SECONDS=30 LOADTEST_MAX_USERS=60 \
+  locust -f loadtest/executor-gateway/locustfile.py --headless \
+  --csv loadtest/executor-gateway/results/s2 --csv-full-history
+
+# 혼합: 실행은 전체 합쳐 동시에 2개까지만, 나머지 차례는 조회
+LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTEST_STEP_SECONDS=60 LOADTEST_MAX_USERS=50 \
+  locust -f loadtest/executor-gateway/locustfile.py --headless \
+  --csv loadtest/executor-gateway/results/s3 --csv-full-history
+```
+`*_stats_history.csv`에 시각별 사용자 수, 응답 시간, 실패 수가 남으므로 어느 단계에서 꺾였는지 볼 수 있습니다.
+
+## 설정 (환경 변수)
+
+값을 읽는 순서는 환경 변수, `.env` 파일, 기본값입니다.
+
+| 이름 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `LOADTEST_HOST` | (없음, 필수) | 우리 서비스 주소. 명령의 `--host`가 있으면 그쪽이 우선 |
+| `LOADTEST_API_KEY` | (없음) | 키 원문 하나 |
+| `LOADTEST_API_KEYS` | (없음) | 키 여러 개(쉼표 구분) |
+| `LOADTEST_API_KEYS_FILE` | (없음) | 키 파일 경로. 한 줄에 키 하나(`사번,키` 형식도 됨) |
+| `LOADTEST_ENV_FILE` | 이 폴더의 `.env`(있으면) | 읽을 설정 파일. 환경 변수로만 줌 |
+| `LOADTEST_API_PREFIX` | `/api/v1` | API 경로 앞부분(뒤에 `/executor`가 붙음) |
+| `LOADTEST_VERIFY_TLS` | true | 인증서 검증. 사내 인증서를 PC가 믿지 않아 실패할 때만 false |
+| `LOADTEST_SCENARIO` | read | `read` / `submit` / `run` / `mixed` |
+| `LOADTEST_READ_WEIGHT` / `LOADTEST_SUBMIT_WEIGHT` / `LOADTEST_RUN_WEIGHT` | 시나리오가 정함 | 조회, 제출 후 취소, 실행의 비율 |
+| `LOADTEST_STEP_USERS` / `LOADTEST_STEP_SECONDS` / `LOADTEST_MAX_USERS` | 0 / 30 / 100 | 계단식 부하. `LOADTEST_STEP_USERS`가 0이면 끄고 `-u`, `-r`, `-t`를 따름 |
+| `LOADTEST_RUN_CODE` | `print(1 + 1)` | `run`이 실행할 코드(`\n`으로 줄바꿈). 실행 하나가 슬롯을 잡는 시간을 이 코드로 정함 |
+| `LOADTEST_RUN_MAX_ACTIVE` | 0 | `run`을 전체 사용자 합쳐 동시에 몇 개까지(0이면 제한 없음). 다 차면 그 차례는 조회를 함 |
+| `LOADTEST_RUNTIME_PROFILE` | default | executor 런타임 프로필 |
+| `LOADTEST_POLL_SECONDS` | 0.5 | `run`의 상태 조회 간격(초) |
+| `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | 실행 하나의 제한 시간(초). 넘으면 취소하고 실패 |
+| `LOADTEST_SEED_EXECUTIONS` | 5 | 조회에 쓸, 키마다 필요한 끝난 실행 수 |
+| `LOADTEST_WAIT_MIN_SECONDS` / `LOADTEST_WAIT_MAX_SECONDS` | 0 / 0 | 한 사용자가 동작 하나를 끝내고 다음 동작까지 쉬는 시간(초)의 범위 |
+| `LOADTEST_HTTP_TIMEOUT_SECONDS` | 60 | 호출 한 번의 제한 시간(초). 게이트웨이는 30초에 504를 냄 |
+| `LOADTEST_PROJECT_ID` | (없음) | 주면 `X-Project-Id`로 보냄. 우리 테넌트 키는 프로젝트 멤버 확인이 더해짐 |
+| `LOADTEST_IDEMPOTENCY_PREFIX` | `loadtest-` | 이 테스트가 만드는 실행의 멱등키 앞부분 |
+
+## 결과 읽기
+
+- `POST /executor/executions`의 req/s가 초당 새 실행 수, 응답 시간이 제출 응답 시간입니다.
+- 종류가 `RUN`인 `execution (submit to end)` 줄은 제출부터 `SUCCEEDED`까지의 시간입니다. 코드가 도는 시간을 뺀 값이 대기와 준비 시간이고, 사용자 수를 올렸을 때 이 값이 늘기 시작하면 런타임 슬롯이 찬 것입니다. `FAILED`·`CANCELLED`로 끝나거나 제한 시간을 넘으면 실패로 셉니다.
+- `(check)`는 시작할 때 키 확인, `(seed)`는 조회용 실행 준비, `(poll)`은 `run`의 상태 조회입니다. 수용량을 볼 때는 이 줄들을 빼고 봅니다.
+- 실패 사유는 끝에 나오는 Error report(화면에서는 Failures 탭)에 상태 코드와 응답 앞부분으로 나옵니다.
+
+| 상태 | 뜻 |
+| --- | --- |
+| 401 | 모르는 키, 폐기된 키 |
+| 403 | 키 소유자가 비활성 사용자 |
+| 404 | `LOADTEST_PROJECT_ID`의 프로젝트 멤버가 아님, 또는 게이트웨이가 열지 않은 경로 |
+| 500 | executor 내부 오류(응답 본문은 executor 형식) |
+| 502 / 504 | 게이트웨이가 executor에 연결 실패 / 30초 초과 |
+
+실행하는 동안 서비스 쪽에서는 우리 앱과 executor의 CPU, executor 로그의 `Executor Worker full`과 `Runtime admission blocked`, PostgreSQL 연결 수를 함께 봅니다. 2026-11-22 로컬 측정에서는 조회가 초당 약 310건(프로세스 1개의 CPU 한계), 제출이 초당 3~7건(executor 제출 처리)에서 막혔습니다.
+
+## 주의
+
+- **실제 executor와 런타임을 씁니다.** 공유 환경에서는 시간과 강도를 미리 알리고 수행합니다.
+- 테스트가 만든 실행은 키의 테넌트에 남습니다. 멱등키가 `loadtest-`로 시작하므로 나중에 구분할 수 있습니다.
+- `submit`은 제출 직후 취소하고, `run`은 테스트가 끝날 때 진행 중이던 실행을 취소합니다. 강제로 중단하면(Ctrl+C 두 번) 실행이 남을 수 있습니다.
+- 키나 주소가 없으면 이유를 출력하고 시작하지 않습니다.
