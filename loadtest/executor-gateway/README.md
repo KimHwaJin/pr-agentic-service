@@ -16,10 +16,33 @@
 | `submit` | `pass` 한 줄을 제출하고 202를 받으면 바로 취소 | 제출 경로. 끝나기를 기다리지 않음 |
 | `run` | 코드를 제출하고 끝날 때까지 상태를 조회 | 런타임 슬롯까지 포함한 실행 한 건의 시간 |
 | `mixed` | 조회 10, 제출 1, 실행 1의 비율 | 실사용에 가까운 혼합 |
+| `flow-single` | 분석 20스텝을 SINGLE 실행 하나로 제출하고 끝까지 조회 | 커널 하나에서 스텝이 이어 도는 통상적인 분석 한 건 |
+| `flow-multi` | 같은 20스텝을 MULTI 실행으로 5스텝씩 나눠 보내고 finalize | 에이전트처럼 결과를 보고 이어 가는 분석 한 건 |
+| `flow` | `flow-single`과 `flow-multi`를 반반 | 두 방식 비교 |
 
-비율을 직접 정하려면 `LOADTEST_READ_WEIGHT`, `LOADTEST_SUBMIT_WEIGHT`, `LOADTEST_RUN_WEIGHT`를 줍니다(시나리오보다 우선, 0이면 그 동작을 하지 않음).
+비율을 직접 정하려면 `LOADTEST_READ_WEIGHT`, `LOADTEST_SUBMIT_WEIGHT`, `LOADTEST_RUN_WEIGHT`, `LOADTEST_FLOW_SINGLE_WEIGHT`, `LOADTEST_FLOW_MULTI_WEIGHT`를 줍니다(시나리오보다 우선, 0이면 그 동작을 하지 않음).
 
 `read`와 `mixed`는 조회할 끝난 실행이 필요합니다. 키 소유자의 `SUCCEEDED` 실행이 `LOADTEST_SEED_EXECUTIONS`개보다 적으면 시작할 때 `pass` 실행을 만들어 채웁니다.
+
+## 분석 플로우 (`flow-single`, `flow-multi`)
+
+`run`은 실행마다 커널을 새로 띄우고 한 줄만 돌립니다. 플로우는 커널 하나에서 여러 스텝이 앞 스텝의 변수를 이어 쓰는, 에이전트의 분석 한 건에 가까운 부하입니다.
+
+- **내장 플로우**(`flow_steps.py`)는 20스텝입니다. 커널 안에서 주문 데이터 2만 행을 만들고(시드 고정) 구조 확인, 결측 처리, 기술통계, 파생 컬럼, 필터, 집계, 피벗, 월별·이동평균, 상관, 이상치, 구간화, 조인, 선형 회귀, 요약 출력을 차례로 합니다. 대상 환경에 데이터가 없어도 되고 pandas와 numpy만 있으면 됩니다.
+- **`flow-single`**: 20스텝을 operation 하나에 담아 SINGLE 실행으로 제출하고 `SUCCEEDED`까지 조회합니다.
+- **`flow-multi`**: MULTI 실행으로 제출합니다. 첫 operation에 5스텝을 보내고, 실행이 `WAITING_FOR_OPERATION`이 되면 `POST /executions/{id}/operations`로 다음 5스텝을 보내기를 되풀이한 뒤 `POST /executions/{id}/finalize`로 끝냅니다. operation 사이에 커널과 변수가 유지됩니다. `LOADTEST_FLOW_THINK_SECONDS`를 주면 operation 사이에 그만큼 쉬어, 에이전트가 결과를 읽는 동안 커널이 잡혀 있는 상황을 만듭니다.
+- 스텝 수는 `LOADTEST_FLOW_STEPS`, operation당 스텝 수는 `LOADTEST_FLOW_OPERATION_STEPS`, 데이터 크기는 `LOADTEST_FLOW_ROWS`로 바꿉니다. 20보다 많은 스텝을 주면 분석 스텝(10번째 이후)을 되풀이합니다.
+- 직접 만든 코드를 쓰려면 `# %%`로 셀을 나눈 `.py` 파일을 `LOADTEST_FLOW_FILE`로 줍니다. 셀 하나가 스텝 하나입니다.
+
+```bash
+# SINGLE 20스텝, 5명으로 2분
+LOADTEST_SCENARIO=flow-single locust -f loadtest/executor-gateway/locustfile.py --headless -u 5 -r 5 -t 2m --reset-stats
+# MULTI 5스텝씩 4번, operation 사이에 3초씩 쉼
+LOADTEST_SCENARIO=flow-multi LOADTEST_FLOW_THINK_SECONDS=3 \
+  locust -f loadtest/executor-gateway/locustfile.py --headless -u 5 -r 5 -t 2m --reset-stats
+```
+
+가상 사용자 한 명이 커널 하나를 플로우 내내 잡습니다. 사용자 수가 곧 동시에 잡힌 커널 수입니다.
 
 ## 준비
 
@@ -97,13 +120,19 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
 | `LOADTEST_VERIFY_TLS` | true | 인증서 검증. 사내 인증서를 PC가 믿지 않아 실패할 때만 false |
 | `LOADTEST_SCENARIO` | read | `read` / `submit` / `run` / `mixed` |
 | `LOADTEST_READ_WEIGHT` / `LOADTEST_SUBMIT_WEIGHT` / `LOADTEST_RUN_WEIGHT` | 시나리오가 정함 | 조회, 제출 후 취소, 실행의 비율 |
+| `LOADTEST_FLOW_SINGLE_WEIGHT` / `LOADTEST_FLOW_MULTI_WEIGHT` | 시나리오가 정함 | 분석 플로우 SINGLE, MULTI의 비율 |
+| `LOADTEST_FLOW_STEPS` / `LOADTEST_FLOW_OPERATION_STEPS` | 20 / 5 | 플로우의 스텝 수, MULTI에서 operation 하나의 스텝 수 |
+| `LOADTEST_FLOW_THINK_SECONDS` | 0 | MULTI에서 다음 operation을 보내기 전에 쉬는 시간(초) |
+| `LOADTEST_FLOW_ROWS` | 20000 | 내장 플로우가 만드는 데이터의 행 수 |
+| `LOADTEST_FLOW_FILE` | (없음) | 내장 플로우 대신 쓸 코드 파일(`# %%`로 셀을 나눈 `.py`) |
+| `LOADTEST_FLOW_WAIT_TIMEOUT_SECONDS` | 600 | MULTI 실행이 다음 operation을 기다리는 시간(30 이상) |
 | `LOADTEST_STEP_USERS` / `LOADTEST_STEP_SECONDS` / `LOADTEST_MAX_USERS` | 0 / 30 / 100 | 계단식 부하. `LOADTEST_STEP_USERS`가 0이면 끄고 `-u`, `-r`, `-t`를 따름 |
 | `LOADTEST_RUN_CODE` | `print(1 + 1)` | `run`이 실행할 코드(`\n`으로 줄바꿈). 실행 하나가 슬롯을 잡는 시간을 이 코드로 정함 |
 | `LOADTEST_RUN_MAX_ACTIVE` | 0 | `run`을 전체 사용자 합쳐 동시에 몇 개까지(0이면 제한 없음). 다 차면 그 차례는 조회를 함 |
 | `LOADTEST_RUNTIME_PROFILE` | default | executor 런타임 프로필 |
-| `LOADTEST_RUN_PHASES` | true | `run`이 성공한 실행의 이벤트를 한 번 읽어 구간별 시간을 `PHASE` 줄로 남김 |
+| `LOADTEST_RUN_PHASES` | true | `run`과 플로우가 성공한 실행의 이벤트를 한 번 읽어 구간별 시간을 `PHASE` 줄로 남김 |
 | `LOADTEST_POLL_SECONDS` | 0.5 | `run`의 상태 조회 간격(초) |
-| `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | 실행 하나의 제한 시간(초). 넘으면 취소하고 실패 |
+| `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | 실행 하나(플로우는 플로우 전체)의 제한 시간(초). 넘으면 취소하고 실패 |
 | `LOADTEST_SEED_EXECUTIONS` | 5 | 조회에 쓸, 키마다 필요한 끝난 실행 수 |
 | `LOADTEST_WAIT_MIN_SECONDS` / `LOADTEST_WAIT_MAX_SECONDS` | 0 / 0 | 한 사용자가 동작 하나를 끝내고 다음 동작까지 쉬는 시간(초)의 범위 |
 | `LOADTEST_HTTP_TIMEOUT_SECONDS` | 60 | 호출 한 번의 제한 시간(초). 게이트웨이는 30초에 504를 냄 |
@@ -124,6 +153,18 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
   | `4 close` | `execution.operation_completed`부터 `execution.completed` | 실행 종료 처리 |
 
   네 구간의 합과 `RUN` 줄의 차이는 제출 응답 시간과 상태 조회 간격(최대 `LOADTEST_POLL_SECONDS`)입니다.
+- 플로우의 줄은 이름이 `flow single:` 또는 `flow multi:`로 시작합니다.
+
+  | 종류 | 줄 | 뜻 |
+  | --- | --- | --- |
+  | `RUN` | `whole flow (20 steps, submit to end)` | 제출부터 `SUCCEEDED`까지. MULTI는 operation 사이에 쉰 시간도 들어감 |
+  | `RUN` | `flow multi: one operation (5 steps)` | operation 하나를 보낸 뒤 실행이 다음 operation을 기다리게 될 때까지 |
+  | `PHASE` | `1 wait for runtime` | 실행 생성부터 `execution.started` |
+  | `PHASE` | `2 one step` | 스텝 하나의 시작부터 끝(스텝마다 한 건) |
+  | `PHASE` | `3 between steps` | 스텝이 끝나고 다음 스텝이 시작하기까지. MULTI에서는 operation 경계의 대기도 들어감 |
+  | `PHASE` | `4 operation wrap-up` | operation의 마지막 스텝이 끝나고 `execution.operation_completed`까지 |
+
+  호출 줄은 뒤에 `(flow single)`, `(flow multi)`가 붙습니다. `POST .../operations`와 `POST .../finalize`는 MULTI에서만 나옵니다.
 - `(check)`는 시작할 때 키 확인, `(seed)`는 조회용 실행 준비, `(poll)`은 `run`의 상태 조회, `(phases)`는 구간 시간을 재려는 이벤트 조회입니다. 수용량을 볼 때는 이 줄들을 빼고 봅니다.
 - 실패 사유는 끝에 나오는 Error report(화면에서는 Failures 탭)에 상태 코드와 응답 앞부분으로 나옵니다.
 

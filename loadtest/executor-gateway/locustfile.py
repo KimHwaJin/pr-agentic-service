@@ -10,6 +10,8 @@ virtual user repeats three things, by weight:
 - read:   one GET of a finished execution (no runtime behind it)
 - submit: a submit cancelled at once (the write path, no runtime wait)
 - run:    a submit followed to its end by polling (a runtime slot)
+- flow:   an analysis of 20 steps in one kernel, as one SINGLE execution
+          or as a MULTI execution of operations of 5 steps
 
 Settings come from the environment, then ``.env`` next to this file: see
 README.md. Keys are read from there only and never written anywhere.
@@ -18,6 +20,7 @@ README.md. Keys are read from there only and never written anywhere.
 import itertools
 import os
 import random
+import sys
 import time
 import uuid
 from datetime import datetime
@@ -28,6 +31,9 @@ from locust import HttpUser, LoadTestShape, between, events, task
 from locust.exception import StopUser
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+
+from flow_steps import STEPS as BUILT_IN_STEPS  # noqa: E402
 
 
 def _dotenv() -> dict[str, str]:
@@ -68,23 +74,36 @@ def _flag(name: str, default: str) -> bool:
     return _env(name, default).strip().lower() in {"1", "true", "yes", "on"}
 
 
-# what each scenario does, as (read, submit, run) weights
+# what each scenario does, as (read, submit, run, flow single, flow multi)
+# weights
 SCENARIOS = {
-    "read": (1, 0, 0),
-    "submit": (0, 1, 0),
-    "run": (0, 0, 1),
-    "mixed": (10, 1, 1),
+    "read": (1, 0, 0, 0, 0),
+    "submit": (0, 1, 0, 0, 0),
+    "run": (0, 0, 1, 0, 0),
+    "mixed": (10, 1, 1, 0, 0),
+    "flow-single": (0, 0, 0, 1, 0),
+    "flow-multi": (0, 0, 0, 0, 1),
+    "flow": (0, 0, 0, 1, 1),
 }
 SCENARIO = _env("LOADTEST_SCENARIO", "read").strip().lower()
 if SCENARIO not in SCENARIOS:
     raise SystemExit(
         f"[loadtest] LOADTEST_SCENARIO={SCENARIO}: one of {sorted(SCENARIOS)}"
     )
-_read, _submit, _run = SCENARIOS[SCENARIO]
+_read, _submit, _run, _single, _multi = SCENARIOS[SCENARIO]
 # a weight set by itself wins over the scenario's
 READ_WEIGHT = int(_env("LOADTEST_READ_WEIGHT", str(_read)))
 SUBMIT_WEIGHT = int(_env("LOADTEST_SUBMIT_WEIGHT", str(_submit)))
 RUN_WEIGHT = int(_env("LOADTEST_RUN_WEIGHT", str(_run)))
+FLOW_SINGLE_WEIGHT = int(_env("LOADTEST_FLOW_SINGLE_WEIGHT", str(_single)))
+FLOW_MULTI_WEIGHT = int(_env("LOADTEST_FLOW_MULTI_WEIGHT", str(_multi)))
+WEIGHTS = (
+    READ_WEIGHT,
+    SUBMIT_WEIGHT,
+    RUN_WEIGHT,
+    FLOW_SINGLE_WEIGHT,
+    FLOW_MULTI_WEIGHT,
+)
 
 HOST = _env("LOADTEST_HOST", "").rstrip("/")
 PREFIX = _env("LOADTEST_API_PREFIX", "/api/v1").rstrip("/") + "/executor"
@@ -104,6 +123,21 @@ RUN_MAX_ACTIVE = int(_env("LOADTEST_RUN_MAX_ACTIVE", "0"))
 # after a run that succeeded, read its events once and report how long
 # each part took by the executor's own clock (rows of type PHASE)
 RUN_PHASES = _flag("LOADTEST_RUN_PHASES", "true")
+# the analysis flow: FLOW_STEPS cells in one kernel; MULTI sends them
+# FLOW_OPERATION_STEPS at a time and waits FLOW_THINK_SECONDS before each
+# next operation (an agent reading the result), the kernel kept meanwhile
+FLOW_STEP_COUNT = max(1, int(_env("LOADTEST_FLOW_STEPS", "20")))
+FLOW_OPERATION_STEPS = max(1, int(_env("LOADTEST_FLOW_OPERATION_STEPS", "5")))
+FLOW_THINK_SECONDS = float(_env("LOADTEST_FLOW_THINK_SECONDS", "0"))
+# rows of the data the built-in flow makes in the kernel
+FLOW_ROWS = int(_env("LOADTEST_FLOW_ROWS", "20000"))
+# cells of your own instead of the built-in ones: a .py file, cells
+# divided by lines starting with "# %%"
+FLOW_FILE = _env("LOADTEST_FLOW_FILE", "").strip()
+# how long a MULTI execution waits for its next operation (30 or more)
+FLOW_WAIT_TIMEOUT = max(
+    30, int(_env("LOADTEST_FLOW_WAIT_TIMEOUT_SECONDS", "600"))
+)
 POLL_SECONDS = float(_env("LOADTEST_POLL_SECONDS", "0.5"))
 RUN_TIMEOUT = float(_env("LOADTEST_RUN_TIMEOUT_SECONDS", "300"))
 # finished executions each key needs for the reads (made at the start
@@ -147,6 +181,55 @@ PHASES = [
 ]
 
 
+def _flow_steps() -> list[str]:
+    """The cells of the flow: ``LOADTEST_FLOW_FILE``'s, else the built-in
+    20 (cut to ``LOADTEST_FLOW_STEPS``, or going round its analysis cells
+    again when more are asked for)."""
+    if FLOW_FILE:
+        path = Path(FLOW_FILE)
+        if not path.is_file():
+            raise SystemExit(f"[loadtest] LOADTEST_FLOW_FILE: no file {path}")
+        cells, lines = [], []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("# %%"):
+                cells.append("\n".join(lines))
+                lines = []
+            else:
+                lines.append(line)
+        cells.append("\n".join(lines))
+        cells = [c.strip() for c in cells if c.strip()]
+        if not cells:
+            raise SystemExit(f"[loadtest] {path}: no cells")
+        return cells
+    base = [c.replace("ROWS", str(FLOW_ROWS)) for c in BUILT_IN_STEPS]
+    # cells 0-8 set things up; 9 and on only read, so they can repeat
+    again = base[9:]
+    return [
+        base[i] if i < len(base) else again[(i - len(base)) % len(again)]
+        for i in range(FLOW_STEP_COUNT)
+    ]
+
+
+FLOW = _flow_steps()
+
+
+def _spec(cells: list[str], first: int) -> dict:
+    """An operation spec of ``cells``, their sequences from ``first`` on."""
+    return {
+        "schema_version": "1.0",
+        "steps": [
+            {
+                "sequence": first + i,
+                "payload": {
+                    "type": "PYTHON_EXECUTE",
+                    "source": {"type": "INLINE", "content": code},
+                },
+            }
+            for i, code in enumerate(cells)
+        ],
+    }
+
+
 def _when(text: object) -> datetime | None:
     """An ISO time of the executor, None when it is not one."""
     try:
@@ -180,7 +263,7 @@ if not KEYS:
         "[loadtest] no key: set LOADTEST_API_KEY (or LOADTEST_API_KEYS, "
         "LOADTEST_API_KEYS_FILE)"
     )
-if READ_WEIGHT + SUBMIT_WEIGHT + RUN_WEIGHT <= 0:
+if sum(WEIGHTS) <= 0:
     raise SystemExit("[loadtest] every weight is 0: nothing to do")
 NEXT_KEY = itertools.cycle(range(len(KEYS)))
 # finished executions of each key's owner, for the reads
@@ -206,7 +289,9 @@ def check_settings(environment, **_):
         )
     print(
         f"[loadtest] scenario={SCENARIO} read={READ_WEIGHT} "
-        f"submit={SUBMIT_WEIGHT} run={RUN_WEIGHT} keys={len(KEYS)} "
+        f"submit={SUBMIT_WEIGHT} run={RUN_WEIGHT} "
+        f"flow-single={FLOW_SINGLE_WEIGHT} flow-multi={FLOW_MULTI_WEIGHT} "
+        f"flow-steps={len(FLOW)} keys={len(KEYS)} "
         f"target={(environment.host or HOST)}{PREFIX}"
     )
 
@@ -309,9 +394,9 @@ class GatewayUser(HttpUser):
     def submit_and_cancel(self):
         """A submit taken back at once: the write path, without waiting
         for a runtime and without leaving a queue."""
-        execution = self.submit("pass")
-        if execution:
-            self.cancel(execution)
+        accepted = self.submit("pass")
+        if accepted:
+            self.cancel(accepted["execution_id"])
 
     @_weighted(RUN_WEIGHT)
     def run_to_end(self):
@@ -369,40 +454,40 @@ class GatewayUser(HttpUser):
             )
 
     # -- calls -------------------------------------------------------------
-    def submit(self, code: str, tag: str = "") -> str | None:
-        """Submits ``code`` as a SINGLE execution: its id, None if refused.
-        ``tag`` goes after the row name (the seed's calls: their own rows)."""
+    def submit(
+        self, code: str | list[str], tag: str = "", multi: bool = False
+    ) -> dict | None:
+        """Submits ``code`` (one cell, or the cells of the first operation)
+        as an execution: the 202 body, None if refused. ``tag`` goes after
+        the row name (the seed's calls and the flows': their own rows)."""
+        lifecycle: dict = {"operation_mode": "MULTI" if multi else "SINGLE"}
+        if multi:
+            lifecycle["operation_wait_timeout_seconds"] = FLOW_WAIT_TIMEOUT
+        cells = [code] if isinstance(code, str) else code
         body = {
             "idempotency_key": f"{MARK}{uuid.uuid4()}",
-            "lifecycle": {"operation_mode": "SINGLE"},
+            "lifecycle": lifecycle,
             "trigger": {"type": "INTERACTIVE"},
             "runtime": {"type": "JUPYTER", "profile": PROFILE},
-            "operation": {
-                "spec": {
-                    "schema_version": "1.0",
-                    "steps": [
-                        {
-                            "sequence": 0,
-                            "payload": {
-                                "type": "PYTHON_EXECUTE",
-                                "source": {"type": "INLINE", "content": code},
-                            },
-                        }
-                    ],
-                }
-            },
+            "operation": {"spec": _spec(cells, 0)},
         }
+        return self.command(
+            f"{PREFIX}/executions", body, f"POST /executor/executions{tag}"
+        )
+
+    def command(self, url: str, body: dict, name: str) -> dict | None:
+        """One write: the 202 body, None (and a failure row) if refused."""
         with self.client.post(
-            f"{PREFIX}/executions",
+            url,
             json=body,
-            name=f"POST /executor/executions{tag}",
+            name=name,
             timeout=HTTP_TIMEOUT,
             catch_response=True,
         ) as r:
             if r.status_code not in (200, 201, 202):
                 r.failure(f"{r.status_code}: {_text(r)}")
                 return None
-            return r.json()["execution_id"]
+            return r.json()
 
     def cancel(self, execution: str) -> None:
         with self.client.post(
@@ -422,22 +507,32 @@ class GatewayUser(HttpUser):
         self, code: str, started: float, tag: str = ""
     ) -> tuple[str | None, str | None]:
         """Submits ``code`` and polls it to its end: (id, error text)."""
-        execution = self.submit(code, tag)
-        if not execution:
+        accepted = self.submit(code, tag)
+        if not accepted:
             return None, "submit refused"
-        self.running = execution
+        execution = self.running = accepted["execution_id"]
         try:
-            return execution, self.wait(execution, started, tag or " (poll)")
+            error, _ = self.wait(execution, started, tag or " (poll)")
+            return execution, error
         finally:
             self.running = None
 
-    def wait(self, execution: str, started: float, tag: str) -> str | None:
-        """Polls the execution until it ends. Error text or None."""
+    def wait(
+        self,
+        execution: str,
+        started: float,
+        tag: str,
+        after_version: int | None = None,
+    ) -> tuple[str | None, int]:
+        """Polls the execution until it ends: (error text or None, its
+        version). With ``after_version`` (MULTI) it also stops, without an
+        error, once the execution waits for its next operation at a
+        version later than that of the command just accepted."""
         name = f"GET /executor/executions/[id]{tag}"
         while True:
             if time.perf_counter() - started > RUN_TIMEOUT:
                 self.cancel(execution)
-                return f"not finished in {RUN_TIMEOUT:.0f}s"
+                return f"not finished in {RUN_TIMEOUT:.0f}s", 0
             time.sleep(POLL_SECONDS)
             r = self.client.get(
                 f"{PREFIX}/executions/{execution}",
@@ -445,16 +540,183 @@ class GatewayUser(HttpUser):
                 timeout=HTTP_TIMEOUT,
             )
             if r.status_code != 200:
-                return f"poll {r.status_code}"
+                return f"poll {r.status_code}", 0
             body = r.json()
             self.created = body.get("created_at")
             state = body.get("state") or {}
-            status = state.get("status")
+            status, version = state.get("status"), state.get("version") or 0
+            if (
+                after_version is not None
+                and status == "WAITING_FOR_OPERATION"
+                and version > after_version
+            ):
+                return None, version
             if status in EXECUTION_DONE:
-                if status == "SUCCEEDED":
-                    return None
+                if status == "SUCCEEDED" and after_version is None:
+                    return None, version
                 why = (state.get("reason") or {}).get("code") or ""
-                return f"{status}: {str(why)[:120]}"
+                return f"{status}: {str(why)[:120]}", version
+
+    # -- the analysis flow ---------------------------------------------------
+    @_weighted(FLOW_SINGLE_WEIGHT)
+    def flow_single(self):
+        """The whole flow as one SINGLE execution: every cell in one
+        operation, run in order in one kernel."""
+        started = time.perf_counter()
+        tag = " (flow single)"
+        accepted = self.submit(FLOW, tag)
+        if not accepted:
+            return
+        execution = self.running = accepted["execution_id"]
+        try:
+            error, _ = self.wait(execution, started, tag)
+        finally:
+            self.running = None
+        self.flow_done("single", execution, started, error)
+
+    @_weighted(FLOW_MULTI_WEIGHT)
+    def flow_multi(self):
+        """The flow as one MULTI execution: ``FLOW_OPERATION_STEPS`` cells
+        an operation, the next one sent when the one before is done (the
+        kernel and its variables stay), then finalize."""
+        started = time.perf_counter()
+        tag = " (flow multi)"
+        parts = [
+            FLOW[i : i + FLOW_OPERATION_STEPS]
+            for i in range(0, len(FLOW), FLOW_OPERATION_STEPS)
+        ]
+        accepted = self.submit(parts[0], tag, multi=True)
+        if not accepted:
+            return
+        execution = self.running = accepted["execution_id"]
+        url = f"{PREFIX}/executions/{execution}"
+        try:
+            error = self.operations(url, execution, accepted, parts, started)
+        finally:
+            self.running = None
+        self.flow_done("multi", execution, started, error)
+
+    def operations(
+        self,
+        url: str,
+        execution: str,
+        accepted: dict,
+        parts: list[list[str]],
+        started: float,
+    ) -> str | None:
+        """Follows the first operation, sends the others one by one and
+        finalizes. Error text or None; an execution left unfinished by an
+        error is cancelled."""
+        tag = " (flow multi)"
+        sent = version = 0
+        for number, cells in enumerate(parts):
+            if number:
+                if FLOW_THINK_SECONDS:
+                    time.sleep(FLOW_THINK_SECONDS)
+                accepted = self.command(
+                    f"{url}/operations",
+                    {
+                        "idempotency_key": f"{MARK}{uuid.uuid4()}",
+                        "expected_version": version,
+                        "spec": _spec(cells, sent),
+                    },
+                    f"POST /executor/executions/[id]/operations{tag}",
+                )
+                if not accepted:
+                    self.cancel(execution)
+                    return f"operation {number + 1} refused"
+            sent += len(cells)
+            asked = time.perf_counter()
+            error, version = self.wait(
+                execution, started, tag, accepted["state"]["version"]
+            )
+            if error:
+                if not error.startswith(tuple(EXECUTION_DONE)):
+                    self.cancel(execution)
+                return f"operation {number + 1}: {error}"
+            self.report(
+                "RUN",
+                f"flow multi: one operation ({len(cells)} steps)",
+                (time.perf_counter() - asked) * 1000,
+            )
+        accepted = self.command(
+            f"{url}/finalize",
+            {
+                "idempotency_key": f"{MARK}{uuid.uuid4()}",
+                "expected_version": version,
+            },
+            f"POST /executor/executions/[id]/finalize{tag}",
+        )
+        if not accepted:
+            self.cancel(execution)
+            return "finalize refused"
+        error, _ = self.wait(execution, started, tag)
+        return error
+
+    def flow_done(
+        self, kind: str, execution: str, started: float, error: str | None
+    ) -> None:
+        """The flow's own row, and where its time went when it succeeded."""
+        self.report(
+            "RUN",
+            f"flow {kind}: whole flow ({len(FLOW)} steps, submit to end)",
+            (time.perf_counter() - started) * 1000,
+            error,
+        )
+        if error or not RUN_PHASES:
+            return
+        r = self.client.get(
+            f"{PREFIX}/executions/{execution}/events?limit=500",
+            name=f"GET /executor/executions/[id]/events (flow {kind})",
+            timeout=HTTP_TIMEOUT,
+        )
+        if r.status_code != 200:
+            return
+        # in the order they happened: each step's start and end, each
+        # operation's end after the last step before it
+        begun = step_end = None
+        created = _when(self.created)
+        for event in r.json().get("items", []):
+            kind_of, at = (
+                event.get("event_type"),
+                _when(event.get("occurred_at")),
+            )
+            if at is None:
+                continue
+            if kind_of == "execution.started" and created:
+                self.phase(f"flow {kind}: 1 wait for runtime", created, at)
+            elif kind_of == "execution.step_started":
+                if step_end:
+                    self.phase(f"flow {kind}: 3 between steps", step_end, at)
+                begun = at
+            elif kind_of == "execution.step_completed":
+                if begun:
+                    self.phase(f"flow {kind}: 2 one step", begun, at)
+                begun, step_end = None, at
+            elif kind_of == "execution.operation_completed":
+                if step_end:
+                    self.phase(
+                        f"flow {kind}: 4 operation wrap-up", step_end, at
+                    )
+                step_end = None
+
+    def phase(self, name: str, first: datetime, last: datetime) -> None:
+        self.report(
+            "PHASE", name, max(0.0, (last - first).total_seconds() * 1000)
+        )
+
+    def report(
+        self, kind: str, name: str, took: float, error: str | None = None
+    ) -> None:
+        """A row that is not one HTTP call: ``took`` in milliseconds."""
+        events.request.fire(
+            request_type=kind,
+            name=name,
+            response_time=took,
+            response_length=0,
+            exception=Exception(error) if error else None,
+            context={},
+        )
 
 
 def _text(response) -> str:
