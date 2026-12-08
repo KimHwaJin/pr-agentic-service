@@ -217,7 +217,12 @@ class GatewayUser(HttpUser):
             if r.status_code != 200:
                 # 401: the key; 403: its owner is deactivated; 404: the
                 # project of LOADTEST_PROJECT_ID; 502/504: the executor
-                r.failure(f"key #{self.key + 1} {r.status_code}: {_text(r)}")
+                why = f"key #{self.key + 1} {r.status_code}: {_text(r)}"
+                if r.status_code == 0:
+                    why = f"no answer from {self.host}: {r.error}"
+                r.failure(why)
+                # the StopUser locust then logs is only this user ending
+                print(f"[loadtest] check failed, user stops: {why}")
                 raise StopUser()
         if READ_WEIGHT or RUN_MAX_ACTIVE:
             self.seed()
