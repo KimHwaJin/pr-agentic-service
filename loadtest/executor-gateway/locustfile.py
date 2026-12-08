@@ -20,6 +20,7 @@ import os
 import random
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from gevent.lock import Semaphore
@@ -100,6 +101,9 @@ RUN_CODE = _env("LOADTEST_RUN_CODE", "print(1 + 1)").replace("\\n", "\n")
 # "run"s at once, all users together (0: no cap). At the cap the turn is
 # a read instead, so the runtimes never fill up
 RUN_MAX_ACTIVE = int(_env("LOADTEST_RUN_MAX_ACTIVE", "0"))
+# after a run that succeeded, read its events once and report how long
+# each part took by the executor's own clock (rows of type PHASE)
+RUN_PHASES = _flag("LOADTEST_RUN_PHASES", "true")
 POLL_SECONDS = float(_env("LOADTEST_POLL_SECONDS", "0.5"))
 RUN_TIMEOUT = float(_env("LOADTEST_RUN_TIMEOUT_SECONDS", "300"))
 # finished executions each key needs for the reads (made at the start
@@ -117,6 +121,38 @@ MAX_USERS = int(_env("LOADTEST_MAX_USERS", "100"))
 MARK = _env("LOADTEST_IDEMPOTENCY_PREFIX", "loadtest-")
 
 EXECUTION_DONE = {"SUCCEEDED", "FAILED", "CANCELLED"}
+# the parts of one run: (row name, from, to), each an event type or
+# "created" (the execution's created_at)
+PHASES = [
+    (
+        "1 wait for runtime (created to started)",
+        "created",
+        "execution.started",
+    ),
+    (
+        "2 code (started to step completed)",
+        "execution.started",
+        "execution.step_completed",
+    ),
+    (
+        "3 wrap-up (step to operation completed)",
+        "execution.step_completed",
+        "execution.operation_completed",
+    ),
+    (
+        "4 close (operation to execution completed)",
+        "execution.operation_completed",
+        "execution.completed",
+    ),
+]
+
+
+def _when(text: object) -> datetime | None:
+    """An ISO time of the executor, None when it is not one."""
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def _keys() -> list[str]:
@@ -204,6 +240,7 @@ class GatewayUser(HttpUser):
         self.client.verify = VERIFY_TLS
         self.key = next(NEXT_KEY)
         self.running: str | None = None
+        self.created: str | None = None  # of the execution last polled
         # the key decides who this is: no X-User-Id, no cookie
         self.client.headers.update({"X-Api-Key": KEYS[self.key]})
         if PROJECT_ID:
@@ -297,6 +334,39 @@ class GatewayUser(HttpUser):
                 exception=Exception(error) if error else None,
                 context={},
             )
+            if RUN_PHASES and not error:
+                self.phases(execution)
+
+    def phases(self, execution: str) -> None:
+        """Where the time of a finished run went, by the executor's own
+        event times: one row of type ``PHASE`` per part. A part whose
+        events are missing (not written yet, purged) is left out."""
+        url = f"{PREFIX}/executions/{execution}"
+        r = self.client.get(
+            f"{url}/events?limit=200",
+            name="GET /executor/executions/[id]/events (phases)",
+            timeout=HTTP_TIMEOUT,
+        )
+        if r.status_code != 200:
+            return
+        # the last event of each type: a retried step ends at its last end
+        at = {
+            e.get("event_type"): _when(e.get("occurred_at"))
+            for e in r.json().get("items", [])
+        }
+        at["created"] = _when(self.created)
+        for name, start, end in PHASES:
+            first, last = at.get(start), at.get(end)
+            if first is None or last is None:
+                continue
+            events.request.fire(
+                request_type="PHASE",
+                name=name,
+                response_time=max(0.0, (last - first).total_seconds() * 1000),
+                response_length=0,
+                exception=None,
+                context={},
+            )
 
     # -- calls -------------------------------------------------------------
     def submit(self, code: str, tag: str = "") -> str | None:
@@ -376,7 +446,9 @@ class GatewayUser(HttpUser):
             )
             if r.status_code != 200:
                 return f"poll {r.status_code}"
-            state = r.json().get("state") or {}
+            body = r.json()
+            self.created = body.get("created_at")
+            state = body.get("state") or {}
             status = state.get("status")
             if status in EXECUTION_DONE:
                 if status == "SUCCEEDED":
