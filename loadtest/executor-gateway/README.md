@@ -132,7 +132,8 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
 | `LOADTEST_RUNTIME_PROFILE` | default | executor 런타임 프로필 |
 | `LOADTEST_RUN_PHASES` | true | `run`과 플로우가 성공한 실행의 이벤트를 한 번 읽어 구간별 시간을 `PHASE` 줄로 남김 |
 | `LOADTEST_POLL_SECONDS` | 0.5 | `run`의 상태 조회 간격(초) |
-| `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | 실행 하나(플로우는 플로우 전체)의 제한 시간(초). 넘으면 취소하고 실패 |
+| `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | `run`의 실행 하나의 제한 시간(초). 넘으면 취소하고 실패 |
+| `LOADTEST_FLOW_TIMEOUT_SECONDS` | 1800 | 플로우 한 건 전체의 제한 시간(초). 넘으면 취소하고 실패 |
 | `LOADTEST_SEED_EXECUTIONS` | 5 | 조회에 쓸, 키마다 필요한 끝난 실행 수 |
 | `LOADTEST_WAIT_MIN_SECONDS` / `LOADTEST_WAIT_MAX_SECONDS` | 0 / 0 | 한 사용자가 동작 하나를 끝내고 다음 동작까지 쉬는 시간(초)의 범위 |
 | `LOADTEST_HTTP_TIMEOUT_SECONDS` | 60 | 호출 한 번의 제한 시간(초). 게이트웨이는 30초에 504를 냄 |
@@ -161,8 +162,10 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
   | `RUN` | `flow multi: one operation (5 steps)` | operation 하나를 보낸 뒤 실행이 다음 operation을 기다리게 될 때까지 |
   | `PHASE` | `1 wait for runtime` | 실행 생성부터 `execution.started` |
   | `PHASE` | `2 one step` | 스텝 하나의 시작부터 끝(스텝마다 한 건) |
-  | `PHASE` | `3 between steps` | 스텝이 끝나고 다음 스텝이 시작하기까지. MULTI에서는 operation 경계의 대기도 들어감 |
+  | `PHASE` | `3 between steps` | 같은 operation 안에서 스텝이 끝나고 다음 스텝이 시작하기까지 |
   | `PHASE` | `4 operation wrap-up` | operation의 마지막 스텝이 끝나고 `execution.operation_completed`까지 |
+  | `PHASE` | `5 wait for next operation` | MULTI만. operation이 끝나고 다음 operation의 첫 스텝이 시작하기까지. 상태 조회 간격(최대 `LOADTEST_POLL_SECONDS`), `LOADTEST_FLOW_THINK_SECONDS`, operation 추가 호출이 들어 있고 나머지가 executor 안의 대기 |
+  | `PHASE` | `6 close` | 마지막 operation이 끝나고(MULTI는 finalize를 거쳐) `execution.completed`까지 |
 
   호출 줄은 뒤에 `(flow single)`, `(flow multi)`가 붙습니다. `POST .../operations`와 `POST .../finalize`는 MULTI에서만 나옵니다.
 - `(check)`는 시작할 때 키 확인, `(seed)`는 조회용 실행 준비, `(poll)`은 `run`의 상태 조회, `(phases)`는 구간 시간을 재려는 이벤트 조회입니다. 수용량을 볼 때는 이 줄들을 빼고 봅니다.
