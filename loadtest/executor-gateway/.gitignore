@@ -1,0 +1,8 @@
+# 키와 결과물은 커밋하지 않습니다
+.env
+.env.*
+!.env.example
+keys*.txt
+results/
+*.html
+*.csv
