@@ -140,6 +140,8 @@ FLOW_WAIT_TIMEOUT = max(
 )
 POLL_SECONDS = float(_env("LOADTEST_POLL_SECONDS", "0.5"))
 RUN_TIMEOUT = float(_env("LOADTEST_RUN_TIMEOUT_SECONDS", "300"))
+# the same for one whole flow: 20 steps under load take minutes
+FLOW_TIMEOUT = float(_env("LOADTEST_FLOW_TIMEOUT_SECONDS", "1800"))
 # finished executions each key needs for the reads (made at the start
 # when its owner has fewer)
 SEED = max(1, int(_env("LOADTEST_SEED_EXECUTIONS", "5")))
@@ -523,6 +525,7 @@ class GatewayUser(HttpUser):
         started: float,
         tag: str,
         after_version: int | None = None,
+        limit: float = RUN_TIMEOUT,
     ) -> tuple[str | None, int]:
         """Polls the execution until it ends: (error text or None, its
         version). With ``after_version`` (MULTI) it also stops, without an
@@ -530,9 +533,9 @@ class GatewayUser(HttpUser):
         version later than that of the command just accepted."""
         name = f"GET /executor/executions/[id]{tag}"
         while True:
-            if time.perf_counter() - started > RUN_TIMEOUT:
+            if time.perf_counter() - started > limit:
                 self.cancel(execution)
-                return f"not finished in {RUN_TIMEOUT:.0f}s", 0
+                return f"not finished in {limit:.0f}s", 0
             time.sleep(POLL_SECONDS)
             r = self.client.get(
                 f"{PREFIX}/executions/{execution}",
@@ -569,7 +572,7 @@ class GatewayUser(HttpUser):
             return
         execution = self.running = accepted["execution_id"]
         try:
-            error, _ = self.wait(execution, started, tag)
+            error, _ = self.wait(execution, started, tag, limit=FLOW_TIMEOUT)
         finally:
             self.running = None
         self.flow_done("single", execution, started, error)
@@ -628,7 +631,11 @@ class GatewayUser(HttpUser):
             sent += len(cells)
             asked = time.perf_counter()
             error, version = self.wait(
-                execution, started, tag, accepted["state"]["version"]
+                execution,
+                started,
+                tag,
+                accepted["state"]["version"],
+                FLOW_TIMEOUT,
             )
             if error:
                 if not error.startswith(tuple(EXECUTION_DONE)):
@@ -650,7 +657,7 @@ class GatewayUser(HttpUser):
         if not accepted:
             self.cancel(execution)
             return "finalize refused"
-        error, _ = self.wait(execution, started, tag)
+        error, _ = self.wait(execution, started, tag, limit=FLOW_TIMEOUT)
         return error
 
     def flow_done(
@@ -673,8 +680,9 @@ class GatewayUser(HttpUser):
         if r.status_code != 200:
             return
         # in the order they happened: each step's start and end, each
-        # operation's end after the last step before it
-        begun = step_end = None
+        # operation's end after the last step before it, and from there
+        # the first step of the next operation (MULTI) or the end
+        begun = step_end = op_end = None
         created = _when(self.created)
         for event in r.json().get("items", []):
             kind_of, at = (
@@ -688,7 +696,13 @@ class GatewayUser(HttpUser):
             elif kind_of == "execution.step_started":
                 if step_end:
                     self.phase(f"flow {kind}: 3 between steps", step_end, at)
-                begun = at
+                elif op_end:
+                    # the poll that saw the operation end, the think time
+                    # and the POST of the next one are in this too
+                    self.phase(
+                        f"flow {kind}: 5 wait for next operation", op_end, at
+                    )
+                begun, op_end = at, None
             elif kind_of == "execution.step_completed":
                 if begun:
                     self.phase(f"flow {kind}: 2 one step", begun, at)
@@ -698,7 +712,10 @@ class GatewayUser(HttpUser):
                     self.phase(
                         f"flow {kind}: 4 operation wrap-up", step_end, at
                     )
-                step_end = None
+                step_end, op_end = None, at
+            elif kind_of == "execution.completed":
+                if op_end:
+                    self.phase(f"flow {kind}: 6 close", op_end, at)
 
     def phase(self, name: str, first: datetime, last: datetime) -> None:
         self.report(
