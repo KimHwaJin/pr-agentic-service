@@ -101,6 +101,7 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
 | `LOADTEST_RUN_CODE` | `print(1 + 1)` | `run`이 실행할 코드(`\n`으로 줄바꿈). 실행 하나가 슬롯을 잡는 시간을 이 코드로 정함 |
 | `LOADTEST_RUN_MAX_ACTIVE` | 0 | `run`을 전체 사용자 합쳐 동시에 몇 개까지(0이면 제한 없음). 다 차면 그 차례는 조회를 함 |
 | `LOADTEST_RUNTIME_PROFILE` | default | executor 런타임 프로필 |
+| `LOADTEST_RUN_PHASES` | true | `run`이 성공한 실행의 이벤트를 한 번 읽어 구간별 시간을 `PHASE` 줄로 남김 |
 | `LOADTEST_POLL_SECONDS` | 0.5 | `run`의 상태 조회 간격(초) |
 | `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | 실행 하나의 제한 시간(초). 넘으면 취소하고 실패 |
 | `LOADTEST_SEED_EXECUTIONS` | 5 | 조회에 쓸, 키마다 필요한 끝난 실행 수 |
@@ -113,7 +114,17 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
 
 - `POST /executor/executions`의 req/s가 초당 새 실행 수, 응답 시간이 제출 응답 시간입니다.
 - 종류가 `RUN`인 `execution (submit to end)` 줄은 제출부터 `SUCCEEDED`까지의 시간입니다. 코드가 도는 시간을 뺀 값이 대기와 준비 시간이고, 사용자 수를 올렸을 때 이 값이 늘기 시작하면 런타임 슬롯이 찬 것입니다. `FAILED`·`CANCELLED`로 끝나거나 제한 시간을 넘으면 실패로 셉니다.
-- `(check)`는 시작할 때 키 확인, `(seed)`는 조회용 실행 준비, `(poll)`은 `run`의 상태 조회입니다. 수용량을 볼 때는 이 줄들을 빼고 봅니다.
+- 종류가 `PHASE`인 줄은 `run`이 성공한 실행 한 건의 시간을 executor가 기록한 이벤트 시각으로 나눈 것입니다. 사용자 수를 올릴 때 어느 줄이 늘어나는지로 병목 구간을 봅니다. 이벤트가 아직 없거나 정리된 구간은 빠집니다.
+
+  | 줄 | 구간 | 들어 있는 것 |
+  | --- | --- | --- |
+  | `1 wait for runtime` | 실행 생성(`created_at`)부터 `execution.started` | 대기열, 런타임 배정, 커널 준비 |
+  | `2 code` | `execution.started`부터 `execution.step_completed` | 코드 실행 |
+  | `3 wrap-up` | `execution.step_completed`부터 `execution.operation_completed` | 스텝이 끝난 뒤의 완료 처리 |
+  | `4 close` | `execution.operation_completed`부터 `execution.completed` | 실행 종료 처리 |
+
+  네 구간의 합과 `RUN` 줄의 차이는 제출 응답 시간과 상태 조회 간격(최대 `LOADTEST_POLL_SECONDS`)입니다.
+- `(check)`는 시작할 때 키 확인, `(seed)`는 조회용 실행 준비, `(poll)`은 `run`의 상태 조회, `(phases)`는 구간 시간을 재려는 이벤트 조회입니다. 수용량을 볼 때는 이 줄들을 빼고 봅니다.
 - 실패 사유는 끝에 나오는 Error report(화면에서는 Failures 탭)에 상태 코드와 응답 앞부분으로 나옵니다.
 
 화면이나 로그에 `locust.exception.StopUser`가 보이면 시작할 때의 키 확인(`(check)`)이나 조회용 실행 준비(`(seed)`)가 실패해 그 가상 사용자가 멈춘 것입니다. 원인은 Failures 탭과 콘솔의 `[loadtest] check failed` 줄에 나옵니다.
