@@ -116,6 +116,8 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
 - `(check)`는 시작할 때 키 확인, `(seed)`는 조회용 실행 준비, `(poll)`은 `run`의 상태 조회입니다. 수용량을 볼 때는 이 줄들을 빼고 봅니다.
 - 실패 사유는 끝에 나오는 Error report(화면에서는 Failures 탭)에 상태 코드와 응답 앞부분으로 나옵니다.
 
+화면이나 로그에 `locust.exception.StopUser`가 보이면 시작할 때의 키 확인(`(check)`)이나 조회용 실행 준비(`(seed)`)가 실패해 그 가상 사용자가 멈춘 것입니다. 원인은 Failures 탭과 콘솔의 `[loadtest] check failed` 줄에 나옵니다.
+
 | 상태 | 뜻 |
 | --- | --- |
 | 401 | 모르는 키, 폐기된 키 |
