@@ -1,4 +1,4 @@
-"""NEW_USER_ACTIVE off: a first login creates the user inactive until an
+"""USER_INITIAL_ACTIVE off: a first login creates the user inactive until an
 administrator activates them; the login ends on a page that says so."""
 
 from types import SimpleNamespace
@@ -71,12 +71,12 @@ async def test_a_first_login_is_active_by_default():
 
 
 async def test_a_first_login_is_inactive_when_turned_off():
-    user = await _bind("E1", new_user_active=False)
+    user = await _bind("E1", user_initial_active=False)
     assert (user.role, user.is_active) == ("user", False)
 
 
 async def test_an_administrator_starts_active_either_way():
-    user = await _bind("A1", new_user_active=False)
+    user = await _bind("A1", user_initial_active=False)
     assert (user.role, user.is_active) == ("admin", True)
 
 
@@ -113,8 +113,8 @@ def login(monkeypatch):
     seen: dict[str, Any] = {}
 
     async def run(**settings):
-        async def bind(db, employee, admin_ids, new_user_active=True):
-            seen["new_user_active"] = new_user_active
+        async def bind(db, employee, admin_ids, user_initial_active=True):
+            seen["user_initial_active"] = user_initial_active
             return User(
                 id="e1",
                 employee_id="E1",
@@ -141,8 +141,8 @@ def login(monkeypatch):
 
 
 async def test_an_inactive_user_ends_the_login_on_a_page(login):
-    response, seen = await login(new_user_active=False)
-    assert seen["new_user_active"] is False
+    response, seen = await login(user_initial_active=False)
+    assert seen["user_initial_active"] is False
     body = response.body.decode()
     assert response.status_code == 403
     assert response.headers["content-type"].startswith("text/html")
@@ -158,7 +158,7 @@ async def test_an_inactive_user_ends_the_login_on_a_page(login):
 
 async def test_new_users_are_active_unless_configured(login):
     _, seen = await login()
-    assert seen["new_user_active"] is True
+    assert seen["user_initial_active"] is True
 
 
 def test_bind_employee_is_what_the_login_calls():

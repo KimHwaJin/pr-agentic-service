@@ -207,7 +207,7 @@ class Settings(BaseSettings):
     # False: a first login creates the user inactive until an administrator
     # activates them (system > users). The employees in admin_employee_ids
     # start active either way, so someone can do that.
-    new_user_active: bool = True
+    user_initial_active: bool = True
     # The owner of a key of another tenant is an SSO employee id
     # (2026-11-01); it is sent on to the executor and pr-batch as their
     # X-User-Id. A regex for it, checked when the key is issued

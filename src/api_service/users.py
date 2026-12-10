@@ -32,16 +32,16 @@ async def bind_employee(
     db: AsyncSession,
     employee: Employee,
     admin_ids: list[str],
-    new_user_active: bool = True,
+    user_initial_active: bool = True,
 ) -> User:
     """First login creates the user with a default project.
 
-    Later logins refresh the profile. ``new_user_active`` False: the new
+    Later logins refresh the profile. ``user_initial_active`` False: the new
     user starts inactive until an administrator activates them; the
     employees of ``admin_ids`` start active, or nobody could do that.
     """
     admin = employee.employee_id in admin_ids
-    active = new_user_active or admin
+    active = user_initial_active or admin
     # two first logins at once (two tabs): one insert wins, the other
     # finds the row instead of failing on the unique employee_id
     created = await db.scalar(

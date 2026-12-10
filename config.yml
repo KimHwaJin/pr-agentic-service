@@ -55,7 +55,7 @@ DEV_EMPLOYEE_ID: dev0001
 DEV_EMPLOYEE_NAME: 개발자
 # false: a first login creates the user inactive until an administrator
 # activates them (ADMIN_EMPLOYEE_IDS start active)
-NEW_USER_ACTIVE: true
+USER_INITIAL_ACTIVE: true
 # X-User-Id of another tenant's key caller is an SSO employee id. Regex
 # of it (lowercased; empty = form check only). SERVICE_USER_PREFIX ids are
 # system accounts and pass without it.
