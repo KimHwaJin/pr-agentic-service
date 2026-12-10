@@ -182,7 +182,7 @@ dev와 stg는 `AUTO_MIGRATE: true`로 두어도 됩니다. 이때는 인스턴�
 
 - 첫 관리자는 `ADMIN_EMPLOYEE_IDS`에 사번을 넣어 둡니다. 그 사번이 처음 로그인할 때 `admin`이 됩니다. 이 설정은 첫 로그인 때만 쓰이므로 나중에 바꾼 역할을 덮어쓰지 않습니다.
 - 평소에는 관리자 화면 또는 `PATCH /api/v1/admin/users/{user_id}`에 `{"role": "admin"}` 또는 `{"role": "user"}`로 바꿉니다.
-- `NEW_USER_ACTIVE: false`이면 처음 로그인한 사람은 비활성으로 만들어지고, 로그인하면 안내 화면을 봅니다. 관리자가 사용자 목록에서 활성화하면(`PATCH /api/v1/admin/users/{user_id}`에 `{"is_active": true}`) 다시 로그인해 쓸 수 있습니다. `ADMIN_EMPLOYEE_IDS`의 사번은 이 설정과 관계없이 활성으로 시작하고, 이미 있는 사용자는 바뀌지 않습니다.
+- `USER_INITIAL_ACTIVE: false`이면 처음 로그인한 사람은 비활성으로 만들어지고, 로그인하면 안내 화면을 봅니다. 관리자가 사용자 목록에서 활성화하면(`PATCH /api/v1/admin/users/{user_id}`에 `{"is_active": true}`) 다시 로그인해 쓸 수 있습니다. `ADMIN_EMPLOYEE_IDS`의 사번은 이 설정과 관계없이 활성으로 시작하고, 이미 있는 사용자는 바뀌지 않습니다.
 - 관리자가 아무도 없으면 스크립트를 씁니다.
 
 ```
@@ -787,7 +787,7 @@ Agent의 모델 호출, 도구 호출, middleware 단계를 Phoenix로 보냅니
 | 인증 | `SESSION_TTL_SECONDS` | 1800 | 무활동 로그아웃 시간 |
 | 인증 | `SESSION_MAX_SECONDS` | 43200 | 로그인 최대 유지 시간 |
 | 인증 | `ADMIN_EMPLOYEE_IDS` | | 첫 로그인 때 관리자가 될 사번 |
-| 인증 | `NEW_USER_ACTIVE` | true | false면 첫 로그인 사용자가 비활성으로 만들어짐 |
+| 인증 | `USER_INITIAL_ACTIVE` | true | false면 첫 로그인 사용자가 비활성으로 만들어짐 |
 | 인증 | `API_CLIENT_CACHE_SECONDS` | 60 | API 키 검증 캐시 |
 | LLM | `LLM_BASE_URL`, `LLM_API_KEY` | | LLM 게이트웨이 |
 | LLM | `MODELS` | | 사용자에게 보일 모델 목록 |

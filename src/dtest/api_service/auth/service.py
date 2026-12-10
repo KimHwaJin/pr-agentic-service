@@ -30,7 +30,7 @@ MAX_LOGIN_HOPS = 1
 
 # The page an inactive user ends a login on: a browser navigation, so a
 # page and not the JSON error. One wording for a new user not yet
-# activated (new_user_active off) and for one an administrator turned off.
+# activated (user_initial_active off) and for one an administrator turned off.
 INACTIVE_TITLE = "아직 사용할 수 없는 계정입니다"
 INACTIVE_TEXT = (
     "관리자가 계정을 활성화해야 사용할 수 있습니다. 관리자에게 문의하시고, "
@@ -242,7 +242,7 @@ class SsoService:
                 db,
                 employee,
                 self.settings.admin_employee_ids,
-                self.settings.new_user_active,
+                self.settings.user_initial_active,
             )
         if not user.is_active:
             log.info("sso_login_disabled user_id=%s", user.id)

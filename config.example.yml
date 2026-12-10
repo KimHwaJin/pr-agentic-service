@@ -133,7 +133,7 @@ ADMIN_EMPLOYEE_IDS: ["<employee-id>"]
 # 활성화해야 쓸 수 있음 (그 전에는 로그인하면 안내 화면).
 # ADMIN_EMPLOYEE_IDS 의 사번은 false 여도 활성으로 시작. 이미 있는 사용자는
 # 바뀌지 않음. 기본값: true
-NEW_USER_ACTIVE: true
+USER_INITIAL_ACTIVE: true
 
 # [공통] 로그인 방식. idp = 사내 SSO, dev = 고정 사번으로 바로 로그인(로컬 전용,
 # APP_ENV 가 있으면 기동 거부). 기본값: dev (config.yml 은 idp)
