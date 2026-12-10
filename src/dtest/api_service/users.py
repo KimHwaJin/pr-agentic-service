@@ -29,12 +29,19 @@ def user_id_of(employee_id: str) -> str:
 
 
 async def bind_employee(
-    db: AsyncSession, employee: Employee, admin_ids: list[str]
+    db: AsyncSession,
+    employee: Employee,
+    admin_ids: list[str],
+    new_user_active: bool = True,
 ) -> User:
     """First login creates the user with a default project.
 
-    Later logins refresh the profile.
+    Later logins refresh the profile. ``new_user_active`` False: the new
+    user starts inactive until an administrator activates them; the
+    employees of ``admin_ids`` start active, or nobody could do that.
     """
+    admin = employee.employee_id in admin_ids
+    active = new_user_active or admin
     # two first logins at once (two tabs): one insert wins, the other
     # finds the row instead of failing on the unique employee_id
     created = await db.scalar(
@@ -43,7 +50,8 @@ async def bind_employee(
             id=user_id_of(employee.employee_id),
             employee_id=employee.employee_id,
             name=employee.name,
-            role="admin" if employee.employee_id in admin_ids else "user",
+            role="admin" if admin else "user",
+            is_active=active,
         )
         # any conflict: the same employee (above), or a users.id taken by
         # an employee id differing only in case (refused below)
