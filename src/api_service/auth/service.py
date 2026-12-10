@@ -1,10 +1,11 @@
 import logging
 import re
 import secrets
-from urllib.parse import urlsplit
+from html import escape
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from api_service import API_PREFIX
@@ -14,6 +15,7 @@ from api_service.auth.store import AuthFlow, AuthSession, AuthStore
 from api_service.users import bind_employee
 from core.config import Settings
 from core.db import Database
+from core.models import User
 
 log = logging.getLogger(__name__)
 NO_STORE = {"Cache-Control": "no-store"}
@@ -24,6 +26,61 @@ LOGIN_FLOW_COOKIE = "agentic_login_flow"
 # login gives the SMSESSION, the workplace token page then the AMTOKEN);
 # past that it stops instead of looping through the SSO.
 MAX_LOGIN_HOPS = 1
+
+
+# The page an inactive user ends a login on: a browser navigation, so a
+# page and not the JSON error. One wording for a new user not yet
+# activated (new_user_active off) and for one an administrator turned off.
+INACTIVE_TITLE = "아직 사용할 수 없는 계정입니다"
+INACTIVE_TEXT = (
+    "관리자가 계정을 활성화해야 사용할 수 있습니다. 관리자에게 문의하시고, "
+    "활성화된 뒤 아래 버튼으로 다시 로그인해 주세요."
+)
+REFUSED_PAGE = """<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+  body {{ margin: 0; min-height: 100vh; display: flex; align-items: center;
+    justify-content: center; background: #f6f7f9; color: #1f2328;
+    font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }}
+  main {{ max-width: 480px; margin: 24px; padding: 36px 32px;
+    background: #fff; border: 1px solid #e3e5e8; border-radius: 12px;
+    text-align: center; }}
+  h1 {{ font-size: 20px; font-weight: 600; margin: 0 0 12px; }}
+  p {{ font-size: 14.5px; line-height: 1.6; color: #57606a; margin: 0 0 8px; }}
+  .who {{ font-size: 13px; color: #8b949e; margin-bottom: 24px; }}
+  a {{ display: inline-block; padding: 9px 20px; border-radius: 8px;
+    background: #1f2328; color: #fff; text-decoration: none;
+    font-size: 14px; }}
+</style></head>
+<body><main>
+<h1>{title}</h1>
+<p>{text}</p>
+<p class="who">{name} · 사번 {employee_id}</p>
+<a href="{again}">다시 로그인</a>
+</main></body></html>
+"""
+
+
+def _refused(user: User, return_to: str, target: str) -> Response:
+    """403 for an inactive user, as a page with a way back to the login."""
+    again = f"{API_PREFIX}/auth/login/sso?" + urlencode(
+        {"return_to": return_to, "target": target}
+    )
+    response = HTMLResponse(
+        REFUSED_PAGE.format(
+            title=INACTIVE_TITLE,
+            text=INACTIVE_TEXT,
+            name=escape(user.name),
+            employee_id=escape(user.employee_id),
+            again=escape(again),
+        ),
+        403,
+        headers=NO_STORE,
+    )
+    response.delete_cookie(LOGIN_FLOW_COOKIE, path="/")
+    return response
 
 
 class AuthSessionRead(BaseModel):
@@ -182,11 +239,14 @@ class SsoService:
             return response
         async with self.db.sessions() as db:
             user = await bind_employee(
-                db, employee, self.settings.admin_employee_ids
+                db,
+                employee,
+                self.settings.admin_employee_ids,
+                self.settings.new_user_active,
             )
         if not user.is_active:
             log.info("sso_login_disabled user_id=%s", user.id)
-            raise HTTPException(403, "This account is disabled.")
+            return _refused(user, return_to, target)
         ttl = self.settings.session_ttl_seconds
         sid, _ = await self.store.create_session(user.id, ttl)
         await self.store.revoke_session(

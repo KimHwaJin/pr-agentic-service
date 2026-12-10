@@ -3154,7 +3154,7 @@ async function esPendLoad() {
 async function renderUsers() {
   $('sysBody').innerHTML = `<div class="toolbar"><input id="uqText" placeholder="이름·사번" style="width:220px" onkeydown="if (event.key === 'Enter') loadUsers()">
       <button class="btn" onclick="loadUsers()">조회</button></div>
-    <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">비활성화하면 로그인과 API 호출이 막히고, 그 사람의 배치가 pr-batch에서 꺼집니다(다시 활성화해도 배치는 자동으로 켜지지 않음).</div>
+    <div class="muted" style="font-size:12.5px;margin:-4px 0 12px">비활성화하면 로그인과 API 호출이 막히고, 그 사람의 배치가 pr-batch에서 꺼집니다(다시 활성화해도 배치는 자동으로 켜지지 않음). NEW_USER_ACTIVE가 false이면 처음 로그인한 사람은 비활성으로 만들어지며, 활성화해야 쓸 수 있습니다.</div>
     <div id="userRows"><div class="muted">불러오는 중…</div></div>`;
   await loadUsers();
 }
