@@ -91,9 +91,11 @@ def _user(active=True, role="user"):
 def _clean_caches():
     api_clients._cache.clear()
     deps._USER_CACHE.clear()
+    deps._NOT_OURS.clear()
     yield
     api_clients._cache.clear()
     deps._USER_CACHE.clear()
+    deps._NOT_OURS.clear()
 
 
 def _request(headers, cookies="", path_params=None, settings=None, sso=None):
@@ -222,6 +224,28 @@ def test_outside_owners_we_deactivated_are_refused():
     with pytest.raises(HTTPException) as err:
         asyncio.run(deps.key_identity(request, services, gateway=True))
     assert err.value.status_code == 403
+
+
+def test_an_outside_owner_unknown_to_us_is_looked_up_once_a_window():
+    class Counting(_Db):
+        sessions_opened = 0
+
+        def sessions(self):
+            Counting.sessions_opened += 1
+            return super().sessions()
+
+    _REQUEST_DB[0] = Counting(
+        [_client(tenant="partner", owner="their.user-7")], []
+    )
+    request = _request({"X-Api-Key": KEY})
+    services = request.app.state.services
+    for _ in range(3):
+        _, user_id, _ = asyncio.run(
+            deps.key_identity(request, services, gateway=True)
+        )
+        assert user_id == "their.user-7"
+    # the key once, the owner once: the two calls after them ask nothing
+    assert Counting.sessions_opened == 2
 
 
 def test_our_tenant_needs_our_users_on_gateways_too():
