@@ -22,6 +22,9 @@ def get_services(request: Request) -> Services:
 
 _USER_CACHE: dict[str, tuple[float, User]] = {}
 USER_CACHE_SECONDS = 30  # role/deactivation changes apply within this window
+# owners of other tenants' keys who are no user of ours, until when: the
+# gateways ask about them on every call, and "not ours" is the usual answer
+_NOT_OURS: dict[str, float] = {}
 
 
 # Shown in OpenAPI (Swagger "Authorize"); current_user reads the headers.
@@ -183,15 +186,35 @@ async def key_identity(
             )
         # the same employee id is the same person in every tenant: one we
         # deactivated is stopped here too (unknown ones pass)
-        known = await _user(services, owner)
-        if known is not None and not known.is_active:
-            raise HTTPException(403, "Unknown or inactive user.")
-        return caller, owner, None
+        if not await _ours_and_inactive(services, owner):
+            return caller, owner, None
+        raise HTTPException(403, "Unknown or inactive user.")
     user = await _user(services, owner)
     if user is None or not user.is_active:
         raise HTTPException(403, "Unknown or inactive user.")
     request.state.caller_user_id = user.id
     return caller, user.id, user
+
+
+async def _ours_and_inactive(services: Services, owner: str) -> bool:
+    """Whether the owner of another tenant's key is a user we deactivated.
+
+    Most such owners are no user of ours at all, and ``_user`` does not
+    keep that answer (a first login must be seen at once), so each gateway
+    call would ask the database twice. Here it is kept as long as a user
+    is: someone who becomes our user and is deactivated within the window
+    passes until it ends, as a deactivation already does.
+    """
+    now = time.monotonic()
+    if _NOT_OURS.get(owner, 0) > now:
+        return False
+    known = await _user(services, owner)
+    if known is None:
+        if len(_NOT_OURS) > 10000:
+            _NOT_OURS.clear()
+        _NOT_OURS[owner] = now + USER_CACHE_SECONDS
+        return False
+    return not known.is_active
 
 
 async def key_owner(services: Services, tenant: str, user_id: str) -> str:
