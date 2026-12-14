@@ -138,7 +138,10 @@ FLOW_FILE = _env("LOADTEST_FLOW_FILE", "").strip()
 FLOW_WAIT_TIMEOUT = max(
     30, int(_env("LOADTEST_FLOW_WAIT_TIMEOUT_SECONDS", "600"))
 )
-POLL_SECONDS = float(_env("LOADTEST_POLL_SECONDS", "0.5"))
+# seconds between two status reads of one execution. 2 is what the
+# gateway guide asks callers for; shorter ones load the executor's database
+# with reads no real caller makes
+POLL_SECONDS = float(_env("LOADTEST_POLL_SECONDS", "2"))
 RUN_TIMEOUT = float(_env("LOADTEST_RUN_TIMEOUT_SECONDS", "300"))
 # the same for one whole flow: 20 steps under load take minutes
 FLOW_TIMEOUT = float(_env("LOADTEST_FLOW_TIMEOUT_SECONDS", "1800"))
