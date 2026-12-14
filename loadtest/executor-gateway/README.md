@@ -131,7 +131,7 @@ LOADTEST_SCENARIO=mixed LOADTEST_RUN_MAX_ACTIVE=2 LOADTEST_STEP_USERS=10 LOADTES
 | `LOADTEST_RUN_MAX_ACTIVE` | 0 | `run`을 전체 사용자 합쳐 동시에 몇 개까지(0이면 제한 없음). 다 차면 그 차례는 조회를 함 |
 | `LOADTEST_RUNTIME_PROFILE` | default | executor 런타임 프로필 |
 | `LOADTEST_RUN_PHASES` | true | `run`과 플로우가 성공한 실행의 이벤트를 한 번 읽어 구간별 시간을 `PHASE` 줄로 남김 |
-| `LOADTEST_POLL_SECONDS` | 0.5 | `run`의 상태 조회 간격(초) |
+| `LOADTEST_POLL_SECONDS` | 2 | `run`과 플로우의 상태 조회 간격(초). 게이트웨이 가이드의 권장(2~5초)에 맞춘 값. 줄이면 사용자 수 ÷ 간격만큼 조회가 초당 더 가서 executor의 DB 부하가 커지고, 늘리면 `RUN` 줄의 시간이 최대 그만큼 길게 잡힘(`PHASE` 줄은 영향 없음) |
 | `LOADTEST_RUN_TIMEOUT_SECONDS` | 300 | `run`의 실행 하나의 제한 시간(초). 넘으면 취소하고 실패 |
 | `LOADTEST_FLOW_TIMEOUT_SECONDS` | 1800 | 플로우 한 건 전체의 제한 시간(초). 넘으면 취소하고 실패 |
 | `LOADTEST_SEED_EXECUTIONS` | 5 | 조회에 쓸, 키마다 필요한 끝난 실행 수 |
