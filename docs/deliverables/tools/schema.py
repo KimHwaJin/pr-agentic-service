@@ -1,4 +1,4 @@
-"""Parse docs/handover/03-db-physical.md into a schema dict."""
+"""Parse source/03-db-physical.md into a schema dict."""
 import re, json, sys
 
 KO = {"users": "사용자", "projects": "프로젝트", "project_members": "프로젝트 구성원",

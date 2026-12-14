@@ -4,7 +4,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from names import full_schema
 
-H = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handover") + os.sep
+H = os.path.join(os.path.dirname(os.path.abspath(__file__)), "source") + os.sep
 S = full_schema(H + "03-db-physical.md")
 T = S["tables"]
 logical = open(H + "02-db-logical.md", encoding="utf-8").read().replace("pr-agentic-service", "gaia-api-service").replace("pr-batch", "batch")

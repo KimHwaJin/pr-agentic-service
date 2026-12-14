@@ -6,7 +6,7 @@ import sys
 
 from names import full_schema, _rename
 
-H = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "handover") + os.sep
+H = os.path.join(os.path.dirname(os.path.abspath(__file__)), "source") + os.sep
 D = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..") + os.sep
 S = full_schema(H + "03-db-physical.md")
 T = S["tables"]
