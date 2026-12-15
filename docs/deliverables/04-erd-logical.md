@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 | --- | --- |
 | 시스템 | gaia-api-service (사내 데이터 분석 Agent 서비스) |
-| 스키마 버전 | 마이그레이션 0008 |
+| 스키마 버전 | 마이그레이션 0009 |
 | 그림 원본 | `diagrams/04-erd-logical.drawio` (페이지 4장) |
 | 모델 정의 | `src/dtest/core/models.py`, `src/dtest/gaia_bridge/models.py` |
 
@@ -143,7 +143,7 @@ batch의 배치 실행이 성공하면 그 결과를 분석해 리포트를 쓰�
 ### 4.8 서비스 간 인증
 
 **api_clients (API 클라이언트)**
-다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(`key_sha256`)과 앞부분(`key_prefix`)만 남깁니다. `tenant`는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. `kind`가 `standard`이면 `X-User-Id` 사용자의 것만 조회하고, `master`이면 tenant 전체를 조회합니다. `batches_disable_pending`은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.
+다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(`key_sha256`)과 앞부분(`key_prefix`)만 남깁니다. `tenant`는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. 키는 한 사람의 것입니다. `owner_user_id`가 키의 주인이고, 이 키로 온 요청은 모두 그 사용자의 요청으로 처리합니다. 호출자가 보내는 `X-User-Id`는 읽지 않습니다. 주인이 없는 키(2026-12-03 전에 발급)는 거부하므로 새로 발급합니다. `kind`가 `standard`이면 주인의 것만 조회하고, `master`이면 tenant 전체를 조회합니다. `batches_disable_pending`은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.
 
 ### 4.9 gaia 연동
 
@@ -196,6 +196,7 @@ gaia 채팅 화면의 세션 하나가 우리 세션 하나에 대응합니다. 
 | users | gaia_sessions | 1:N | `gaia_sessions.user_id = users.id` | 있음 |  |
 | sessions | gaia_sessions | 1:N | `gaia_sessions.session_id = sessions.id` | 있음 |  |
 | users | api_clients | 1:N | `api_clients.created_by = users.id` | 없음 | 키를 발급한 관리자 |
+| users | api_clients | 1:N | `api_clients.owner_user_id = users.id` | 없음 | 키의 주인. 다른 tenant의 키는 users에 없는 SSO 사번일 수 있음. 2026-12-03 전 발급 키는 NULL |
 | sessions | checkpoints | 1:N | `checkpoints.thread_id = sessions.id` | 없음 | LangGraph 테이블 |
 | checkpoints | checkpoints | 1:N | `checkpoints.parent_checkpoint_id = checkpoints.checkpoint_id (같은 thread_id, checkpoint_ns)` | 없음 | 바로 앞 체크포인트 |
 | checkpoints | checkpoint_blobs | 1:N | `checkpoint_blobs.(thread_id, checkpoint_ns) = checkpoints.(thread_id, checkpoint_ns), channel과 version은 checkpoints.checkpoint의 channel_versions 값` | 없음 | 같은 버전의 값은 여러 체크포인트가 함께 참조 |
@@ -265,7 +266,7 @@ gaia 채팅 화면의 세션 하나가 우리 세션 하나에 대응합니다. 
 
 ### 6.3 API 키
 
-발급하면 바로 `active`이고, 폐기하면 `revoked`입니다. 되돌리는 전이는 없습니다. 재발급은 같은 행의 키 해시를 새 값으로 바꾸는 것입니다. 2026-11-01 전에 있던 `pending` 상태는 없어졌고, 남아 있던 행은 마이그레이션 0006이 `active`로 바꿨습니다.
+발급하면 바로 `active`이고, 폐기하면 `revoked`입니다. 되돌리는 전이는 없습니다. 재발급은 같은 행의 키 해시를 새 값으로 바꾸는 것입니다. `active`여도 주인(`owner_user_id`)이 없는 키는 거부합니다(2026-12-03 전에 발급한 키). 2026-11-01 전에 있던 `pending` 상태는 없어졌고, 남아 있던 행은 마이그레이션 0006이 `active`로 바꿨습니다.
 
 ### 6.4 워크플로우
 
@@ -624,7 +625,7 @@ batch의 배치 실행이 성공하면 그 결과를 분석해 리포트를 쓰�
 
 ### 9.18 api_clients (API 클라이언트)
 
-다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(key_sha256)과 앞부분(key_prefix)만 남깁니다. tenant는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. kind가 standard이면 X-User-Id 사용자의 것만 조회하고, master이면 tenant 전체를 조회합니다. batches_disable_pending은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.
+다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(key_sha256)과 앞부분(key_prefix)만 남깁니다. tenant는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. 키는 한 사람의 것입니다. owner_user_id가 키의 주인이고, 이 키로 온 요청은 모두 그 사용자의 요청으로 처리합니다. 호출자가 보내는 X-User-Id는 읽지 않습니다. 주인이 없는 키(2026-12-03 전에 발급)는 거부하므로 새로 발급합니다. kind가 standard이면 주인의 것만 조회하고, master이면 tenant 전체를 조회합니다. batches_disable_pending은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.
 
 | No | 속성명 | 컬럼 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -634,14 +635,15 @@ batch의 배치 실행이 성공하면 그 결과를 분석해 리포트를 쓰�
 | 4 | 키 앞부분 | `key_prefix` |  | 필수 | 키 앞부분(식별용) |
 | 5 | 키 해시 | `key_sha256` | UK | 필수 | 키의 SHA-256. UNIQUE |
 | 6 | 키 상태 | `status` |  | 필수 | active, revoked |
-| 7 | 키 종류 | `kind` |  | 필수 | standard, master |
-| 8 | 용도 | `description` |  | 선택 | 용도와 담당자 |
-| 9 | 발급자 ID | `created_by` |  | 필수 | 발급한 관리자 |
-| 10 | 폐기 시각 | `revoked_at` |  | 선택 | 폐기 시각 |
-| 11 | 마지막 사용 시각 | `last_used_at` |  | 선택 | 마지막 사용 시각 |
-| 12 | 배치 끄기 대기 | `batches_disable_pending` |  | 필수 | tenant 폐기 뒤 batch 배치 끄기 대기 |
-| 13 | 생성 시각 | `created_at` |  | 필수 | 행을 만든 시각 |
-| 14 | 수정 시각 | `updated_at` |  | 필수 | 행을 마지막으로 바꾼 시각 |
+| 7 | 소유자 ID | `owner_user_id` |  | 선택 | 키의 주인. 이 키로 온 요청은 모두 이 사용자의 것. 우리 tenant는 users.id, 다른 tenant는 SSO 사번. NULL(2026-12-03 전 발급)이면 거부 |
+| 8 | 키 종류 | `kind` |  | 필수 | standard, master |
+| 9 | 용도 | `description` |  | 선택 | 용도와 담당자 |
+| 10 | 발급자 ID | `created_by` |  | 필수 | 발급한 관리자 |
+| 11 | 폐기 시각 | `revoked_at` |  | 선택 | 폐기 시각 |
+| 12 | 마지막 사용 시각 | `last_used_at` |  | 선택 | 마지막 사용 시각 |
+| 13 | 배치 끄기 대기 | `batches_disable_pending` |  | 필수 | tenant 폐기 뒤 batch 배치 끄기 대기 |
+| 14 | 생성 시각 | `created_at` |  | 필수 | 행을 만든 시각 |
+| 15 | 수정 시각 | `updated_at` |  | 필수 | 행을 마지막으로 바꾼 시각 |
 
 ### 9.19 gaia_sessions (gaia 세션 대응)
 
@@ -661,7 +663,7 @@ gaia 채팅 화면의 세션 하나가 우리 세션 하나에 대응합니다. 
 
 | No | 속성명 | 컬럼 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 마이그레이션 번호 | `version_num` | PK | 필수 | 적용된 마이그레이션 번호 (예: 0008) |
+| 1 | 마이그레이션 번호 | `version_num` | PK | 필수 | 적용된 마이그레이션 번호 (예: 0009) |
 
 ### 9.21 checkpoint_migrations (체크포인트 스키마 버전)
 

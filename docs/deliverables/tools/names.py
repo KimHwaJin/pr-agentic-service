@@ -39,7 +39,7 @@ KO = {
     "artifact_id": "Artifact ID", "collecting_since": "노트북 대기 시작 시각", "job_id": "작업 ID",
     "tenant": "tenant", "key_prefix": "키 앞부분", "key_sha256": "키 해시",
     "revoked_at": "폐기 시각", "last_used_at": "마지막 사용 시각",
-    "gaia_session_id": "gaia 세션 ID",
+    "gaia_session_id": "gaia 세션 ID", "owner_user_id": "소유자 ID",
 }
 
 # (table, column) -> (Korean name or None, description or None)
@@ -157,7 +157,7 @@ EXTRA = {
         ko="마이그레이션 버전", area="마이그레이션", pk="version_num", growth="1행",
         cleanup="Alembic 관리", owner="Alembic",
         about="지금 적용된 마이그레이션 번호 하나를 담습니다. 인스턴스가 기동할 때 이 값을 보고 남은 마이그레이션을 실행합니다.",
-        cols=[col("version_num", "varchar(32)", "N", "", "적용된 마이그레이션 번호 (예: 0008)", "PK")],
+        cols=[col("version_num", "varchar(32)", "N", "", "적용된 마이그레이션 번호 (예: 0009)", "PK")],
         kos={"version_num": "마이그레이션 번호"}),
     "checkpoint_migrations": dict(
         ko="체크포인트 스키마 버전", area="LangGraph 체크포인트", pk="v", growth="적용한 마이그레이션 수",

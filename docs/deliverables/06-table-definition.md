@@ -3,11 +3,11 @@
 | 항목 | 내용 |
 | --- | --- |
 | 시스템 | gaia-api-service (사내 데이터 분석 Agent 서비스) |
-| 스키마 버전 | 마이그레이션 0008 |
+| 스키마 버전 | 마이그레이션 0009 |
 | DBMS | PostgreSQL, `vector` 확장(pgvector) 필요. 스키마 `public` |
 | 데이터베이스 | dev: `dtest` / prd: `dtestprd` (`DATABASE_URL`의 마지막 부분) |
 | 모델 정의 | `src/dtest/core/models.py`, `src/dtest/gaia_bridge/models.py` |
-| 마이그레이션 | `src/dtest/migrations/versions/` (Alembic, 0001~0008) |
+| 마이그레이션 | `src/dtest/migrations/versions/` (Alembic, 0001~0009) |
 | 같은 내용의 엑셀 | `06-table-definition.xlsx` |
 
 ## 1. 표기 규칙
@@ -42,7 +42,7 @@
 | 15 | workflow_query_vectors | 워크플로우 검색 벡터 | 워크플로우 | id (bigint) | 7 | 워크플로우 수정 횟수 × 질문 수 | 없음 |
 | 16 | batch_report_jobs | 배치 리포트 작업 | 배치 리포트 | id | 20 | 배치 실행 성공 1건당 1행 | 없음 |
 | 17 | batch_report_events | 배치 리포트 이벤트 | 배치 리포트 | id (bigint) | 5 | 리포트 1건당 수십 행 | 30일 |
-| 18 | api_clients | API 클라이언트 | 서비스 간 인증 | id | 14 | 적음 | 없음 |
+| 18 | api_clients | API 클라이언트 | 서비스 간 인증 | id | 15 | 적음 | 없음 |
 | 19 | gaia_sessions | gaia 세션 대응 | gaia 연동 | (user_id, gaia_session_id) | 5 | gaia 대화 수 | 없음 |
 | - | alembic_version | 마이그레이션 버전 | 마이그레이션 | version_num | 1 | 1행 | Alembic 관리 |
 | - | checkpoint_migrations | 체크포인트 스키마 버전 | LangGraph 체크포인트 | v | 1 | 적용한 마이그레이션 수 | LangGraph 관리 |
@@ -52,7 +52,7 @@
 | - | store_migrations | store 스키마 버전 | LangGraph store | v | 1 | 적용한 마이그레이션 수 | LangGraph 관리 |
 | - | store | LangGraph store | LangGraph store | (prefix, key) | 7 | 메모리 주제 수 + 도구 실행 수 + 배치 실행 수 | 없음 (TTL 쓰지 않음) |
 
-모두 26개 테이블, 233개 컬럼입니다. 1~19는 앱 테이블이고, 번호가 없는 7개는 LangGraph와 Alembic이 같은 데이터베이스에 만드는 테이블입니다.
+모두 26개 테이블, 234개 컬럼입니다. 1~19는 앱 테이블이고, 번호가 없는 7개는 LangGraph와 Alembic이 같은 데이터베이스에 만드는 테이블입니다.
 
 ## 3. 테이블 정의
 
@@ -575,7 +575,7 @@
 | --- | --- |
 | 영역 | 서비스 간 인증 |
 | 기본키 | id |
-| 설명 | 다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(key_sha256)과 앞부분(key_prefix)만 남깁니다. tenant는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. kind가 standard이면 X-User-Id 사용자의 것만 조회하고, master이면 tenant 전체를 조회합니다. batches_disable_pending은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다. |
+| 설명 | 다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(key_sha256)과 앞부분(key_prefix)만 남깁니다. tenant는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. 키는 한 사람의 것입니다. owner_user_id가 키의 주인이고, 이 키로 온 요청은 모두 그 사용자의 요청으로 처리합니다. 호출자가 보내는 X-User-Id는 읽지 않습니다. 주인이 없는 키(2026-12-03 전에 발급)는 거부하므로 새로 발급합니다. kind가 standard이면 주인의 것만 조회하고, master이면 tenant 전체를 조회합니다. batches_disable_pending은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다. |
 | 행 증가 | 적음 |
 | 자동 정리 | 없음 |
 
@@ -587,18 +587,21 @@
 | 4 | `key_prefix` | 키 앞부분 | varchar(32) | N |  |  | 키 앞부분(식별용) |
 | 5 | `key_sha256` | 키 해시 | varchar(64) | N | UK |  | 키의 SHA-256. UNIQUE |
 | 6 | `status` | 키 상태 | varchar(16) | N |  | (앱) active | active, revoked |
-| 7 | `kind` | 키 종류 | varchar(16) | N |  | standard | standard, master |
-| 8 | `description` | 용도 | text | Y |  |  | 용도와 담당자 |
-| 9 | `created_by` | 발급자 ID | varchar(36) | N |  |  | 발급한 관리자 |
-| 10 | `revoked_at` | 폐기 시각 | timestamptz | Y |  |  | 폐기 시각 |
-| 11 | `last_used_at` | 마지막 사용 시각 | timestamptz | Y |  |  | 마지막 사용 시각 |
-| 12 | `batches_disable_pending` | 배치 끄기 대기 | boolean | N |  | false | tenant 폐기 뒤 batch 배치 끄기 대기 |
-| 13 | `created_at` | 생성 시각 | timestamptz | N |  | (앱) | 행을 만든 시각 |
-| 14 | `updated_at` | 수정 시각 | timestamptz | N |  | (앱) | 행을 마지막으로 바꾼 시각 |
+| 7 | `owner_user_id` | 소유자 ID | varchar(64) | Y |  |  | 키의 주인. 이 키로 온 요청은 모두 이 사용자의 것. 우리 tenant는 users.id, 다른 tenant는 SSO 사번. NULL(2026-12-03 전 발급)이면 거부 |
+| 8 | `kind` | 키 종류 | varchar(16) | N |  | standard | standard, master |
+| 9 | `description` | 용도 | text | Y |  |  | 용도와 담당자 |
+| 10 | `created_by` | 발급자 ID | varchar(36) | N |  |  | 발급한 관리자 |
+| 11 | `revoked_at` | 폐기 시각 | timestamptz | Y |  |  | 폐기 시각 |
+| 12 | `last_used_at` | 마지막 사용 시각 | timestamptz | Y |  |  | 마지막 사용 시각 |
+| 13 | `batches_disable_pending` | 배치 끄기 대기 | boolean | N |  | false | tenant 폐기 뒤 batch 배치 끄기 대기 |
+| 14 | `created_at` | 생성 시각 | timestamptz | N |  | (앱) | 행을 만든 시각 |
+| 15 | `updated_at` | 수정 시각 | timestamptz | N |  | (앱) | 행을 마지막으로 바꾼 시각 |
 
 인덱스 (기본키와 UNIQUE 제약이 만드는 인덱스는 위 표의 PK, UK 컬럼):
 
-없음
+| 인덱스 | 컬럼 | 받치는 조회 |
+| --- | --- | --- |
+| ix_api_clients_owner_user_id | owner_user_id | 소유자 기준 키 조회 |
 
 ### 3.19 gaia_sessions (gaia 세션 대응)
 
@@ -634,7 +637,7 @@
 
 | No | 컬럼명 | 한글명 | 데이터 타입 | NULL | 키 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `version_num` | 마이그레이션 번호 | varchar(32) | N | PK |  | 적용된 마이그레이션 번호 (예: 0008) |
+| 1 | `version_num` | 마이그레이션 번호 | varchar(32) | N | PK |  | 적용된 마이그레이션 번호 (예: 0009) |
 
 인덱스 (기본키와 UNIQUE 제약이 만드는 인덱스는 위 표의 PK, UK 컬럼):
 

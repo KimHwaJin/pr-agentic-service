@@ -1,6 +1,6 @@
 # DB 물리 설계서
 
-기준: internal/gaia 브랜치, 마이그레이션 0008, 2026-11-22.
+기준: internal/gaia 브랜치, 마이그레이션 0009, 2026-12-15.
 모델은 `src/dtest/core/models.py`, 마이그레이션은 `src/dtest/migrations/versions/`에 있습니다.
 
 ## 1. DB 구성
@@ -323,6 +323,7 @@ dev와 prd의 DB 사용 현황(2026-11-22 기준)은 다음과 같습니다.
 | key_prefix | varchar(32) | N | | 키 앞부분(식별용) |
 | key_sha256 | varchar(64) | N | | 키의 SHA-256. UNIQUE |
 | status | varchar(16) | N | (앱) `active` | `active`, `revoked` |
+| owner_user_id | varchar(64) | Y | | 키의 주인. 이 키로 온 요청은 모두 이 사용자의 것. 우리 tenant는 `users.id`, 다른 tenant는 SSO 사번. NULL(2026-12-03 전 발급)이면 거부 |
 | kind | varchar(16) | N | `standard` | `standard`, `master` |
 | description | text | Y | | 용도와 담당자 |
 | created_by | varchar(36) | N | | 발급한 관리자 |
@@ -367,6 +368,7 @@ dev와 prd의 DB 사용 현황(2026-11-22 기준)은 다음과 같습니다.
 | workflow_query_vectors | ix_wqv_hnsw_{차원} | `embedding::vector(차원)` 코사인 HNSW, 조건 `active` | 워크플로우 유사도 검색 |
 | batch_report_jobs | ix_batch_report_jobs_owner_id, _execution_id, _batch_id, _state | 각 컬럼 | 내 리포트 목록, 실행·배치별 조회, 처리할 작업 고르기 |
 | batch_report_events | ix_batch_report_events_job_id, _created_at | 각 컬럼 | 작업의 이벤트, 보존 정리 |
+| api_clients | ix_api_clients_owner_user_id | `owner_user_id` | 소유자 기준 키 조회 |
 
 ### 4.1 벡터 인덱스 주의
 
@@ -403,6 +405,7 @@ dev와 prd의 DB 사용 현황(2026-11-22 기준)은 다음과 같습니다.
 | 0006 | api_clients의 `pending` 상태를 `active`로 변경 (데이터만) |
 | 0007 | api_clients에 `batches_disable_pending` 컬럼 |
 | 0008 | api_clients에 `kind` 컬럼 (기본값 `standard`) |
+| 0009 | api_clients에 `owner_user_id` 컬럼과 `ix_api_clients_owner_user_id` 인덱스 |
 
 0004의 내력: gaia_sessions는 원래 internal/gaia에서 0002번이었습니다. main의 0002, 0003과 번호가 겹쳐 0004로 옮겼습니다. 예전 0002(gaia_sessions)로 올린 DB가 남아 있다면 테이블은 있지만 지금의 0002, 0003이 빠진 상태입니다. 그런 DB는 아래를 실행한 뒤 다시 올리면 기존 테이블은 그대로 두고 나머지가 적용됩니다.
 
