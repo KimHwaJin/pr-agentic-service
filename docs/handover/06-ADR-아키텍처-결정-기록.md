@@ -1,6 +1,6 @@
 # pr-agentic-service 아키텍처 결정 기록 (ADR)
 
-기준: 저장소 `pr-agentic-service` `internal/gaia` `2e9d63b` (2026-12-10, `main` `96671b0`과 같은 내용), 스키마 리비전 `0009`
+기준: 저장소 `pr-agentic-service` `main` `a6448aa` (2026-12-14, `internal/gaia` `003fb4b`와 같은 내용), 스키마 리비전 `0009`
 
 설계 전체 그림은 [05 SDD](05-SDD-소프트웨어-설계서.md), 코드 위치는 [01 소스코드 설명서](01-소스코드-설명서.md)에 있다. 경로는 `internal/gaia` 기준이다.
 
