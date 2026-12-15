@@ -1,5 +1,5 @@
-"""Writes every column into 04 (logical ERD), 05 (physical ERD) and the new
-06-table-definition.md. Sections it owns are replaced on each run."""
+"""Writes every column into 04 (logical ERD) and 05 (physical ERD). Sections
+it owns are replaced on each run. 06 (Table 정의서) is tabledef.py."""
 import os
 import re
 import sys
@@ -260,50 +260,6 @@ t = t.replace("모든 테이블의 모든 컬럼은 6절에 있습니다. 컬럼
               "모든 테이블의 모든 컬럼은 6절, 테이블 사이의 모든 참조와 조인 조건은 7절에 있습니다. 컬럼 설명까지")
 open(p, "w", encoding="utf-8").write(t.rstrip() + "\n")
 
-# ---------------------------------------------------------------- 06 table definition
-out = ["# Table 정의서", "",
-       "| 항목 | 내용 |", "| --- | --- |",
-       "| 시스템 | gaia-api-service (사내 데이터 분석 Agent 서비스) |",
-       "| 스키마 버전 | 마이그레이션 0009 |",
-       "| DBMS | PostgreSQL, `vector` 확장(pgvector) 필요. 스키마 `public` |",
-       "| 데이터베이스 | dev: `dtest` / prd: `dtestprd` (`DATABASE_URL`의 마지막 부분) |",
-       "| 모델 정의 | `src/dtest/core/models.py`, `src/dtest/gaia_bridge/models.py` |",
-       "| 마이그레이션 | `src/dtest/migrations/versions/` (Alembic, 0001~0009) |",
-       "| 같은 내용의 엑셀 | `06-table-definition.xlsx` |", "",
-       "## 1. 표기 규칙", "",
-       "| 항목 | 규칙 |", "| --- | --- |",
-       "| 타입 | `varchar(36)`은 UUID 문자열입니다. 시각 컬럼은 모두 `timestamptz`이고 UTC로 저장합니다 |",
-       "| NULL | N이면 NOT NULL입니다 |",
-       "| 키 | PK 기본키, FK 외래키 제약, UK UNIQUE 제약 |",
-       "| 기본값 | (앱)은 DB 기본값이 아니라 애플리케이션이 넣는 값입니다. DB에 직접 INSERT할 때는 직접 넣어야 합니다 |",
-       "| 참조 | FK 제약은 핵심 계층(사용자, 프로젝트, 세션, 메시지, run, 워크플로우)에만 있습니다. 나머지는 값으로만 참조합니다 |",
-       "| 삭제 | 프로젝트, 세션, 워크플로우는 지우지 않고 `deleted_at`에 시각을 적습니다(논리 삭제) |", "",
-       "## 2. 테이블 목록", "",
-       "| No | 테이블 | 한글명 | 영역 | 기본키 | 컬럼 수 | 행 증가 | 자동 정리 |",
-       "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-for n in ALL:
-    t = T[n]
-    out.append(f"| {t['no']} | {n} | {t['ko']} | {t['area']} | {esc(t['pk'])} | {len(t['cols'])} | {esc(t['growth'])} | {esc(t['cleanup'])} |")
+# 06 Table 정의서(xlsx, md)는 tabledef.py가 만든다
 total = sum(len(T[n]["cols"]) for n in ALL)
-out += ["", f"모두 {len(ALL)}개 테이블, {total}개 컬럼입니다. 1~19는 앱 테이블이고, 번호가 없는 7개는 LangGraph와 Alembic이 같은 데이터베이스에 만드는 테이블입니다.", "",
-        "## 3. 테이블 정의", ""]
-for i, n in enumerate(ALL, 1):
-    t = T[n]
-    out += [f"### 3.{i} {n} ({t['ko']})", "",
-            "| 항목 | 내용 |", "| --- | --- |",
-            f"| 영역 | {t['area']} |", f"| 기본키 | {esc(t['pk'])} |",
-            f"| 설명 | {esc(about(n))} |", f"| 행 증가 | {esc(t['growth'])} |", f"| 자동 정리 | {esc(t['cleanup'])} |", "",
-            "| No | 컬럼명 | 한글명 | 데이터 타입 | NULL | 키 | 기본값 | 설명 |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-    for j, c in enumerate(t["cols"], 1):
-        out.append(f"| {j} | `{c['name']}` | {esc(c['ko'])} | {c['type']} | {c['null']} | {c['key']} | {esc(c['default'])} | {esc(c['desc'])} |")
-    idx = [x for x in IDX if x["table"] == n]
-    out += ["", "인덱스 (기본키와 UNIQUE 제약이 만드는 인덱스는 위 표의 PK, UK 컬럼):", ""]
-    if idx:
-        out += ["| 인덱스 | 컬럼 | 받치는 조회 |", "| --- | --- | --- |"]
-        out += [f"| {x['name']} | {esc(x['cols'])} | {esc(x['use'])} |" for x in idx]
-    else:
-        out.append("없음")
-    out.append("")
-open(D + "06-table-definition.md", "w", encoding="utf-8").write("\n".join(out) + "\n")
 print("tables", len(ALL), "columns", total, "indexes", len(IDX))
