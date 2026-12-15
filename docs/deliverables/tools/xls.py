@@ -54,11 +54,11 @@ ws.title = "표지"
 title(ws, "Table 정의서", 2)
 info = [("시스템", "gaia-api-service (사내 데이터 분석 Agent 서비스)"),
         ("문서", "Table 정의서 (RDB 테이블, Vector 저장소)"),
-        ("기준", "마이그레이션 0008"),
+        ("기준", "마이그레이션 0009"),
         ("DBMS", "PostgreSQL, vector 확장(pgvector) 필요. 스키마 public"),
         ("데이터베이스", "dev: dtest / prd: dtestprd (DATABASE_URL의 마지막 부분)"),
         ("모델 정의", "src/dtest/core/models.py, src/dtest/gaia_bridge/models.py"),
-        ("마이그레이션", "src/dtest/migrations/versions/ (Alembic, 0001~0008)"),
+        ("마이그레이션", "src/dtest/migrations/versions/ (Alembic, 0001~0009)"),
         ("관련 문서", "04 논리 ERD, 05 물리 ERD")]
 for i, (k, v) in enumerate(info, 3):
     cell(ws, i, 1, k, bold=True, fill=LABEL)
@@ -82,7 +82,8 @@ ws = wb.create_sheet("개정 이력")
 title(ws, "개정 이력", 4)
 header(ws, 3, ["버전", "일자", "내용", "작성"])
 for r_, row in enumerate([["0.1", "2026-11-25", "초안 작성 (마이그레이션 0008 기준)", ""],
-                          ["0.2", "2026-11-27", "모든 컬럼에 한글명 추가, LangGraph 체크포인트·store와 alembic_version 테이블의 컬럼 정의 추가", ""]], 4):
+                          ["0.2", "2026-11-27", "모든 컬럼에 한글명 추가, LangGraph 체크포인트·store와 alembic_version 테이블의 컬럼 정의 추가", ""],
+                          ["0.3", "2026-12-15", "마이그레이션 0009 반영: api_clients.owner_user_id 컬럼과 ix_api_clients_owner_user_id 인덱스 추가", ""]], 4):
     for i, v in enumerate(row, 1):
         cell(ws, r_, i, v)
 widths(ws, [10, 14, 60, 16])

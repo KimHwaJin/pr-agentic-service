@@ -219,7 +219,7 @@ function relSlides(t1, t2) {
 
 // =====================================================================
 if (KIND === "logical") {
-  cover("gaia-api-service 논리 ERD", `엔티티 ${TB.length}개, 속성 ${NCOL}개 (마이그레이션 0008까지 반영)`);
+  cover("gaia-api-service 논리 ERD", `엔티티 ${TB.length}개, 속성 ${NCOL}개 (마이그레이션 0009까지 반영)`);
   history([["0.1", "2026-11-25", "초안 작성 (Markdown)", "", ""],
            ["0.2", "2026-11-27", "PPT 작성. 모든 속성을 한글 속성명과 함께 표시. LangGraph, Alembic 테이블 추가. 관계마다 조인 조건 표시", "", ""]]);
   section("1. 개요", ["1.1 데이터 저장소와 공통 규칙", "1.2 데이터 영역", "1.3 ERD", "1.4 관계와 카디널리티", "1.5 DB 밖을 가리키는 식별자"]);
@@ -255,7 +255,7 @@ if (KIND === "logical") {
 
 // =====================================================================
 if (KIND === "physical") {
-  cover("gaia-api-service 물리 ERD", `테이블 ${TB.length}개, 컬럼 ${NCOL}개, 인덱스 ${DATA.indexes.length}개 (마이그레이션 0008까지 반영)`);
+  cover("gaia-api-service 물리 ERD", `테이블 ${TB.length}개, 컬럼 ${NCOL}개, 인덱스 ${DATA.indexes.length}개 (마이그레이션 0009까지 반영)`);
   history([["0.1", "2026-11-25", "초안 작성 (Markdown)", "", ""],
            ["0.2", "2026-11-27", "PPT 작성. 모든 컬럼을 타입과 함께 표시. LangGraph, Alembic 테이블과 인덱스 추가. 참조 관계와 조인 조건 추가", "", ""]]);
   section("1. DB 구성과 ERD", ["1.1 DB 구성", "1.2 물리 ERD", "1.3 테이블 목록", "1.4 인덱스", "1.5 참조 관계와 조인 조건", "1.6 DB 밖을 가리키는 식별자"]);
@@ -285,7 +285,7 @@ if (KIND === "physical") {
 
 // =====================================================================
 if (KIND === "tabledef") {
-  cover("gaia-api-service Table 정의서", `테이블 ${TB.length}개, 컬럼 ${NCOL}개 (마이그레이션 0008까지 반영)`);
+  cover("gaia-api-service Table 정의서", `테이블 ${TB.length}개, 컬럼 ${NCOL}개 (마이그레이션 0009까지 반영)`);
   history([["0.1", "2026-11-25", "초안 작성 (Excel)", "", ""],
            ["0.2", "2026-11-27", "PPT, Markdown 작성. 모든 컬럼에 한글명 추가. LangGraph, Alembic 테이블 정의 추가", "", ""]]);
   section("1. 개요", ["1.1 문서 정보와 표기 규칙", "1.2 테이블 목록"]);
@@ -295,7 +295,7 @@ if (KIND === "tabledef") {
     ["DBMS", "PostgreSQL, vector 확장(pgvector) 필요. 스키마 public"],
     ["데이터베이스", "dev: dtest / prd: dtestprd (DATABASE_URL의 마지막 부분)"],
     ["모델 정의", "src/dtest/core/models.py, src/dtest/gaia_bridge/models.py"],
-    ["마이그레이션", "src/dtest/migrations/versions/ (Alembic, 0001~0008)"],
+    ["마이그레이션", "src/dtest/migrations/versions/ (Alembic, 0001~0009)"],
   ], [2.4, 9.93], { fontSize: 12 });
   table(s, ["표기", "규칙"], [
     ["타입", "varchar(36)은 UUID 문자열. 시각 컬럼은 모두 timestamptz이고 UTC로 저장"],

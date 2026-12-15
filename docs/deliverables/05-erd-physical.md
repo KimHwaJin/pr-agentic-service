@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 | --- | --- |
 | 시스템 | gaia-api-service (사내 데이터 분석 Agent 서비스) |
-| 스키마 버전 | 마이그레이션 0008 |
+| 스키마 버전 | 마이그레이션 0009 |
 | 그림 원본 | `diagrams/05-erd-physical.drawio` (페이지 3장) |
 | 모델 정의 | `src/dtest/core/models.py`, `src/dtest/gaia_bridge/models.py` |
 
@@ -117,6 +117,7 @@ LangGraph 라이브러리와 Alembic이 만드는 테이블입니다. 회색 ses
 | batch_report_jobs | ix_batch_report_jobs_state | state | 처리할 작업 고르기 |
 | batch_report_events | ix_batch_report_events_job_id | job_id | 작업의 이벤트 |
 | batch_report_events | ix_batch_report_events_created_at | created_at | 보존 정리 |
+| api_clients | ix_api_clients_owner_user_id | owner_user_id | 소유자 기준 키 조회 |
 | checkpoints | checkpoints_thread_id_idx | thread_id | 세션별 체크포인트 조회 |
 | checkpoint_blobs | checkpoint_blobs_thread_id_idx | thread_id | 세션별 채널 값 조회 |
 | checkpoint_writes | checkpoint_writes_thread_id_idx | thread_id | 세션별 대기 쓰기 조회 |
@@ -158,6 +159,7 @@ LangGraph 라이브러리와 Alembic이 만드는 테이블입니다. 회색 ses
 | 0006 | api_clients의 `pending` 상태를 `active`로 변경 (데이터만) |
 | 0007 | api_clients에 `batches_disable_pending` 컬럼 |
 | 0008 | api_clients에 `kind` 컬럼 (기본값 `standard`) |
+| 0009 | api_clients에 `owner_user_id` 컬럼과 `ix_api_clients_owner_user_id` 인덱스 |
 
 0004의 내력: gaia_sessions는 처음에 0002번으로 만들었다가 다른 마이그레이션과 번호가 겹쳐 0004로 옮겼습니다. 예전 0002(gaia_sessions)로 올린 DB가 남아 있다면 테이블은 있지만 지금의 0002, 0003이 빠진 상태입니다. 그런 DB는 아래를 실행한 뒤 다시 올리면 기존 테이블은 그대로 두고 나머지가 적용됩니다.
 
@@ -506,14 +508,15 @@ UPDATE alembic_version SET version_num = '0001';
 | 4 | `key_prefix` | varchar(32) | N |  |  |  |
 | 5 | `key_sha256` | varchar(64) | N | UK |  |  |
 | 6 | `status` | varchar(16) | N |  | (앱) active |  |
-| 7 | `kind` | varchar(16) | N |  | standard |  |
-| 8 | `description` | text | Y |  |  |  |
-| 9 | `created_by` | varchar(36) | N |  |  | users.id (값만) |
-| 10 | `revoked_at` | timestamptz | Y |  |  |  |
-| 11 | `last_used_at` | timestamptz | Y |  |  |  |
-| 12 | `batches_disable_pending` | boolean | N |  | false |  |
-| 13 | `created_at` | timestamptz | N |  | (앱) |  |
-| 14 | `updated_at` | timestamptz | N |  | (앱) |  |
+| 7 | `owner_user_id` | varchar(64) | Y |  |  | users.id (값만) |
+| 8 | `kind` | varchar(16) | N |  | standard |  |
+| 9 | `description` | text | Y |  |  |  |
+| 10 | `created_by` | varchar(36) | N |  |  | users.id (값만) |
+| 11 | `revoked_at` | timestamptz | Y |  |  |  |
+| 12 | `last_used_at` | timestamptz | Y |  |  |  |
+| 13 | `batches_disable_pending` | boolean | N |  | false |  |
+| 14 | `created_at` | timestamptz | N |  | (앱) |  |
+| 15 | `updated_at` | timestamptz | N |  | (앱) |  |
 
 ### 6.19 gaia_sessions (gaia 세션 대응)
 
@@ -654,6 +657,7 @@ UPDATE alembic_version SET version_num = '0001';
 | users | gaia_sessions | 1:N | `gaia_sessions.user_id = users.id` | 있음 |  |
 | sessions | gaia_sessions | 1:N | `gaia_sessions.session_id = sessions.id` | 있음 |  |
 | users | api_clients | 1:N | `api_clients.created_by = users.id` | 없음 | 키를 발급한 관리자 |
+| users | api_clients | 1:N | `api_clients.owner_user_id = users.id` | 없음 | 키의 주인. 다른 tenant의 키는 users에 없는 SSO 사번일 수 있음. 2026-12-03 전 발급 키는 NULL |
 | sessions | checkpoints | 1:N | `checkpoints.thread_id = sessions.id` | 없음 | LangGraph 테이블 |
 | checkpoints | checkpoints | 1:N | `checkpoints.parent_checkpoint_id = checkpoints.checkpoint_id (같은 thread_id, checkpoint_ns)` | 없음 | 바로 앞 체크포인트 |
 | checkpoints | checkpoint_blobs | 1:N | `checkpoint_blobs.(thread_id, checkpoint_ns) = checkpoints.(thread_id, checkpoint_ns), channel과 version은 checkpoints.checkpoint의 channel_versions 값` | 없음 | 같은 버전의 값은 여러 체크포인트가 함께 참조 |

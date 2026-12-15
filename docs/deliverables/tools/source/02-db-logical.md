@@ -1,6 +1,6 @@
 # DB 논리 설계서
 
-기준: internal/gaia 브랜치, 마이그레이션 0008, 2026-11-22.
+기준: internal/gaia 브랜치, 마이그레이션 0009, 2026-12-15.
 모델 정의는 `src/dtest/core/models.py`와 `src/dtest/gaia_bridge/models.py`에 있습니다.
 
 ## 1. 개요
@@ -69,6 +69,7 @@ erDiagram
     users ||..o{ batch_report_jobs : "owner_id"
     batch_report_jobs ||..o{ batch_report_events : "job_id"
     users ||..o{ api_clients : "created_by"
+    users ||..o{ api_clients : "owner_user_id"
 ```
 
 ### 3.2 사용자, 프로젝트, 대화, 실행
@@ -197,6 +198,7 @@ erDiagram
         string tenant
         string key_sha256 UK
         string status "active | revoked"
+        string owner_user_id "키의 주인"
         string kind "standard | master"
     }
     workflows ||--o{ workflow_query_vectors : "색인된다"
@@ -282,7 +284,7 @@ pr-batch의 배치 실행이 성공하면 그 결과를 분석해 리포트를 �
 ### 4.8 서비스 간 인증
 
 **api_clients (API 클라이언트)**
-다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(`key_sha256`)과 앞부분(`key_prefix`)만 남깁니다. `tenant`는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. `kind`가 `standard`이면 `X-User-Id` 사용자의 것만 조회하고, `master`이면 tenant 전체를 조회합니다. `batches_disable_pending`은 tenant의 키가 모두 폐기된 뒤 pr-batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.
+다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(`key_sha256`)과 앞부분(`key_prefix`)만 남깁니다. `tenant`는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. 키는 한 사람의 것입니다. `owner_user_id`가 키의 주인이고, 이 키로 온 요청은 모두 그 사용자의 요청으로 처리합니다. 호출자가 보내는 `X-User-Id`는 읽지 않습니다. 주인이 없는 키(2026-12-03 전에 발급)는 거부하므로 새로 발급합니다. `kind`가 `standard`이면 주인의 것만 조회하고, `master`이면 tenant 전체를 조회합니다. `batches_disable_pending`은 tenant의 키가 모두 폐기된 뒤 pr-batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.
 
 ### 4.9 gaia 연동
 

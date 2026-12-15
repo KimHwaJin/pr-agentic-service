@@ -2231,7 +2231,7 @@
    "growth": "적음",
    "cleanup": "없음",
    "no": 18,
-   "about": "다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(key_sha256)과 앞부분(key_prefix)만 남깁니다. tenant는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. kind가 standard이면 X-User-Id 사용자의 것만 조회하고, master이면 tenant 전체를 조회합니다. batches_disable_pending은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.",
+   "about": "다른 서비스와 에이전트에 발급한 API 키입니다. 키 원문은 저장하지 않고 SHA-256(key_sha256)과 앞부분(key_prefix)만 남깁니다. tenant는 이 키로 만든 실행과 배치가 속할 executor tenant입니다. 키는 한 사람의 것입니다. owner_user_id가 키의 주인이고, 이 키로 온 요청은 모두 그 사용자의 요청으로 처리합니다. 호출자가 보내는 X-User-Id는 읽지 않습니다. 주인이 없는 키(2026-12-03 전에 발급)는 거부하므로 새로 발급합니다. kind가 standard이면 주인의 것만 조회하고, master이면 tenant 전체를 조회합니다. batches_disable_pending은 tenant의 키가 모두 폐기된 뒤 batch에서 그 tenant의 배치를 아직 끄지 못했다는 표시입니다.",
    "group": "app",
    "cols": [
     {
@@ -2299,6 +2299,17 @@
      "desc": "active, revoked",
      "fk": "",
      "ref": ""
+    },
+    {
+     "name": "owner_user_id",
+     "ko": "소유자 ID",
+     "type": "varchar(64)",
+     "null": "Y",
+     "key": "",
+     "default": "",
+     "desc": "키의 주인. 이 키로 온 요청은 모두 이 사용자의 것. 우리 tenant는 users.id, 다른 tenant는 SSO 사번. NULL(2026-12-03 전 발급)이면 거부",
+     "fk": "",
+     "ref": "users.id (값만)"
     },
     {
      "name": "kind",
@@ -2476,7 +2487,7 @@
      "null": "N",
      "key": "PK",
      "default": "",
-     "desc": "적용된 마이그레이션 번호 (예: 0008)",
+     "desc": "적용된 마이그레이션 번호 (예: 0009)",
      "fk": "",
      "ref": ""
     }
@@ -3072,6 +3083,12 @@
    "use": "보존 정리"
   },
   {
+   "table": "api_clients",
+   "name": "ix_api_clients_owner_user_id",
+   "cols": "owner_user_id",
+   "use": "소유자 기준 키 조회"
+  },
+  {
    "table": "checkpoints",
    "name": "checkpoints_thread_id_idx",
    "cols": "thread_id",
@@ -3482,6 +3499,14 @@
    "api_clients.created_by = users.id",
    "없음",
    "키를 발급한 관리자"
+  ],
+  [
+   "users",
+   "api_clients",
+   "1:N",
+   "api_clients.owner_user_id = users.id",
+   "없음",
+   "키의 주인. 다른 tenant의 키는 users에 없는 SSO 사번일 수 있음. 2026-12-03 전 발급 키는 NULL"
   ],
   [
    "sessions",
