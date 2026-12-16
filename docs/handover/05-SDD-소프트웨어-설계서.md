@@ -3,11 +3,10 @@
 | 항목 | 값 |
 |---|---|
 | 대상 | pr-agentic-service |
-| 기준 | 저장소 `pr-agentic-service` `main` `a6448aa` (2026-12-14, `internal/gaia` `003fb4b`와 같은 내용), 스키마 리비전 `0009` |
-| 미반영 | 없음. 진행 중인 작업 브랜치가 없다 |
+| 기준 | 스키마 리비전 `0009` |
 | 관련 문서 | [01 소스코드 설명서](01-소스코드-설명서.md), [02 DB 설계서](02-DB-설계서.md), [03 운영자 가이드](03-운영자-가이드.md), [04 유지보수 가이드](04-유지보수-가이드.md), [06 ADR](06-ADR-아키텍처-결정-기록.md) |
 
-경로는 `internal/gaia` 기준이다. 이 문서는 "무엇을, 왜 이런 구조로 만들었나"를 한곳에 모은 설계서다. 파일 단위 설명은 01, 표 단위는 02, 결정의 근거와 대안은 06에 있고 여기서는 겹치지 않게 연결만 한다.
+이 문서는 "무엇을, 왜 이런 구조로 만들었나"를 한곳에 모은 설계서다. 파일 단위 설명은 01, 표 단위는 02, 결정의 근거와 대안은 06에 있고 여기서는 겹치지 않게 연결만 한다.
 
 ---
 
@@ -23,7 +22,7 @@ pr-agentic-service는 사내 데이터 분석 Agent 서비스다. 사용자가 �
 |---|---|
 | 사용자, 프로젝트, 세션, 메시지를 가진 채팅 API와 SSE | 프런트엔드 화면(테스트 콘솔 `/dev/`만 있다) |
 | Agent의 계획, 사용자 확인(HITL), 실행 요청, 결과 해석, 리포트 작성 | 분석 코드의 실행과 커널 관리(executor) |
-| 워크플로우 등록, 검증, 검색, 승격 | 분석 tool의 내용(별도 담당. 저장소의 `src/dtest/assets/`는 예시) |
+| 워크플로우 등록, 검증, 검색, 승격 | 분석 tool의 내용(별도 담당. `src/dtest/assets/`는 예시) |
 | 프로젝트 메모리(주제, 본문, 이력) | 배치의 예약과 실행(pr-batch) |
 | SSO 로그인, API 키 발급과 검증 | SSO(IdP) 자체, LLM·임베딩 게이트웨이 자체 |
 | executor·pr-batch 게이트웨이 | executor·pr-batch의 내부 권한 규칙 |
@@ -79,7 +78,7 @@ flowchart LR
 | gaia | workflow `dtest.analyst`로 호출 | `docs/internal-network.md` |
 | PostgreSQL | 상태의 원본이자 인스턴스 사이의 조율 수단(큐, lease, advisory lock) | [02 DB 설계서](02-DB-설계서.md) |
 | Redis | 로그인 세션, 이벤트 발행/구독, run 깨우기, executor 이벤트 Stream | `docs/deliverables/09-redis-definition.md` |
-| executor | 코드 실행, 결과, Artifact | executor 저장소의 `docs/handover/` |
+| executor | 코드 실행, 결과, Artifact | executor의 인수인계 문서 |
 | pr-batch | 배치 등록과 실행 | `docs/gateway/batch-gateway.md` |
 | 공유 저장소 | 우리가 코드 파일을 쓰고 executor가 결과를 쓴다 | [02 6.1절](02-DB-설계서.md#61-공유-pv) |
 | LLM·임베딩 게이트웨이 | 채팅 모델, 임베딩(워크플로우 검색) | 설정 `MODELS`, `EMBEDDING_*` |
@@ -111,16 +110,16 @@ flowchart LR
 
 | 번호 | 요구사항·제약 | 출처 | 설계에서 맡는 곳 |
 |---|---|---|---|
-| N-1 | 1레포 1Deployment, 단일 컨테이너, CPU 기반 HPA | `docs/load-design.md`, `docs/design/00-design-draft.md` | [ADR-001](06-ADR-아키텍처-결정-기록.md#adr-001) |
+| N-1 | 서비스 하나를 프로세스 하나로 띄운다. 인스턴스 수는 CPU 사용량 기준으로 늘리고 줄인다 | `docs/load-design.md`, `docs/design/00-design-draft.md` | [ADR-001](06-ADR-아키텍처-결정-기록.md#adr-001) |
 | N-2 | 사용자 약 200명 | `docs/load-design.md` | [ADR-014](06-ADR-아키텍처-결정-기록.md#adr-014), [7절](#7-품질-속성-설계) |
 | N-3 | 사용자 확인과 executor 실행은 몇 초에서 며칠까지 걸린다. 그동안 인스턴스 자원을 잡지 않는다 | `docs/design/00-design-draft.md` | [ADR-003](06-ADR-아키텍처-결정-기록.md#adr-003) |
 | N-4 | 인스턴스가 죽거나 교체되어도 진행 중인 턴이 이어진다. 같은 코드를 executor에 두 번 실행하지 않는다 | `docs/design/00-design-draft.md` | [ADR-002](06-ADR-아키텍처-결정-기록.md#adr-002), [ADR-003](06-ADR-아키텍처-결정-기록.md#adr-003) |
 | N-5 | 저장소는 PostgreSQL DB 하나와 Redis. DB는 executor, pr-batch와 같이 쓴다 | `docs/design/00-design-draft.md`, `docs/load-design.md` | [ADR-014](06-ADR-아키텍처-결정-기록.md#adr-014) |
 | N-6 | 코드 실행 전에 사용자의 승인을 받는다 | `docs/design/00-design-draft.md` | HITL, `_auto_run`의 예외 조건 |
 | N-7 | 호출자의 신원은 서버가 확인한 값만 쓴다. 다른 tenant의 키로 우리 사용자의 데이터가 열리지 않는다 | `docs/specs/service-auth.md` 12장 | [ADR-008](06-ADR-아키텍처-결정-기록.md#adr-008) |
-| N-8 | 내부망은 gaia 템플릿의 구조를 따른다. Python 3.11, 폐쇄망(CDN 없음), 문서 경로는 끈다 | `docs/internal-network.md` | [ADR-011](06-ADR-아키텍처-결정-기록.md#adr-011) |
+| N-8 | gaia 템플릿의 구조를 따른다. Python 3.11, 폐쇄망(CDN 없음), 문서 경로는 끈다 | `docs/internal-network.md` | [ADR-011](06-ADR-아키텍처-결정-기록.md#adr-011) |
 | N-9 | Redis에는 접근 제어를 걸 수 없다 | `docs/specs/service-auth.md` 5장 | [ADR-007](06-ADR-아키텍처-결정-기록.md#adr-007) |
-| N-10 | 비밀값은 저장소에 두지 않는다. API 키는 해시만 저장한다 | `docs/operations.md` 1장 | [README 5절](README.md#5-비밀값) |
+| N-10 | 비밀값은 코드와 함께 두지 않는다. API 키는 해시만 저장한다 | `docs/operations.md` 1장 | [README 5절](README.md#5-비밀값) |
 
 ---
 
@@ -195,16 +194,15 @@ flowchart TD
 - 한 사용자의 동시 실행은 인스턴스를 통틀어 `RUN_USER_CONCURRENCY`(4)다. 느슨한 제한이다.
 - 세션에는 진행 중인 run이 하나다.
 
-### 4.3 배포 뷰
+### 4.3 실행 구성 뷰
 
-`deploy/kubernetes/deployment.yml`은 배포 매니페스트의 예시다. 실제 배포 절차는 [04 4절](04-유지보수-가이드.md#4-릴리스와-배포), 운영 값은 [03 3절](03-운영자-가이드.md#3-스케일-인아웃과-재시작)에 있다.
+운영 값은 [03 3절](03-운영자-가이드.md#3-스케일-인아웃과-재시작)에 있다.
 
 ```mermaid
 flowchart LR
-  IN[Ingress] --> SVC[Service :80]
-  SVC --> P1[인스턴스 1 :8080]
-  SVC --> P2[인스턴스 2 :8080]
-  P1 --- PV[(공유 저장소 RWX, /mnt/data)]
+  LB[요청 분배] --> P1[인스턴스 1 :8080]
+  LB --> P2[인스턴스 2 :8080]
+  P1 --- PV[(공유 저장소, /mnt/data)]
   P2 --- PV
   P1 --> DB[(PostgreSQL)]
   P2 --> DB
@@ -212,18 +210,17 @@ flowchart LR
   P2 --> RD
 ```
 
-| 항목 | 값(예시 매니페스트) |
+| 항목 | 값 |
 |---|---|
-| 인스턴스 수 | 기본 2, HPA 최소 2·최대 4, CPU 평균 60% |
-| 컨테이너 | 1개. 포트 8080 |
-| 자원 | 요청 CPU 500m·메모리 1Gi, 한도 CPU 2·메모리 2Gi |
-| readiness | `GET /api/admin/appReady`(템플릿), 5초 간격 |
-| liveness | `GET /api/v1/healthz`, 15초 간격, 4번 실패 |
-| 종료 | preStop `sleep 5`, `terminationGracePeriodSeconds` 60 |
-| 볼륨 | executor와 같이 쓰는 RWX 볼륨을 `/mnt/data`에 마운트 |
-| 환경 | `APP_ENV`(dev, stg, prd)가 `config.{APP_ENV}.yml`을 고른다. 설정 파일은 이미지에 들어 있다 |
+| 인스턴스 수 | 2개 이상, 4개까지. 상한은 DB 연결 예산에서 나온다([ADR-014](06-ADR-아키텍처-결정-기록.md#adr-014)) |
+| 프로세스 | 인스턴스마다 1개(API + Worker). 포트 8080 |
+| 준비 확인 | `GET /api/admin/appReady`(템플릿) |
+| 생존 확인 | `GET /api/v1/healthz` |
+| 종료 | 종료 신호를 받으면 열린 요청을 정리하고 Worker가 진행 중인 턴을 최대 20초 기다린 뒤 남은 run을 반납한다 |
+| 공유 저장소 | executor와 같이 쓰는 볼륨을 `/mnt/data`에 마운트. 모든 인스턴스가 함께 읽고 쓴다 |
+| 환경 | `APP_ENV`(dev, stg, prd)가 `config.{APP_ENV}.yml`을 고른다 |
 
-진입점은 내부망에서 `python app.py`(템플릿이 uvicorn을 띄운다), 템플릿 밖에서는 `python -m src.dtest.local`이다.
+진입점은 `python app.py`다(템플릿이 uvicorn을 띄운다). 템플릿 없이 띄울 때는 `python -m src.dtest.local`이다.
 
 ### 4.4 데이터 뷰
 
@@ -310,7 +307,7 @@ stateDiagram-v2
 | 이벤트 유실 | `MissedEventRecovery`가 오래 기다리는 run의 Execution을 executor에 직접 물어 깨운다 |
 | SSE 끊김 | 브라우저가 `Last-Event-ID`로 다시 붙으면 저장된 이벤트부터 재생한다 |
 | 취소 | 실행 중이 아니면 그 자리에서 끝낸다. 실행 중이면 heartbeat가 보고 멈춘다. Execution 취소는 실패하면 재시도 루프가 맡는다 |
-| 배포(롤링) | 종료 신호 → 새 run 선점 중단 → 진행 중인 턴을 최대 20초 기다림 → 남은 run을 `queued`로 반납 → 다른 인스턴스가 이어 감 |
+| 인스턴스 교체 | 종료 신호 → 새 run 선점 중단 → 진행 중인 턴을 최대 20초 기다림 → 남은 run을 `queued`로 반납 → 다른 인스턴스가 이어 감 |
 | 배치 리포트 | `execution.completed` → executor에 확인(`SUCCEEDED`, trigger `BATCH`) → 작업 등록 → 리포트 Agent → Artifact 등록 |
 | gaia 턴 | gaia 메시지 → 가이아 프로젝트의 세션에서 `create_run` → 세션 이벤트를 따라가며 답을 스트리밍 → 사용자 확인은 자동 응답 규칙으로 처리 |
 
@@ -387,10 +384,10 @@ workflow `dtest.analyst`(`src/workflows/dtest/analyst.py`)가 LangGraph graph를
 | 보안 | SSO와 CSRF, 키는 해시만 저장하고 주인에 묶음, 다른 tenant의 키는 게이트웨이만, 관리자 API는 SSO만, 신원 헤더는 우리가 확인한 값만, gaia 대화 격리, 로그의 키 가림, 사용자에게는 오류 id만 | [ADR-008](06-ADR-아키텍처-결정-기록.md#adr-008), [ADR-009](06-ADR-아키텍처-결정-기록.md#adr-009), [ADR-010](06-ADR-아키텍처-결정-기록.md#adr-010) |
 | 복원력 | Redis 신호를 놓치면 폴링이, Stream 이벤트를 놓치면 복구 루프가, executor 취소와 배치 끄기가 실패하면 재시도 루프가 메운다. Redis 장애 전환은 재시작 없이 다시 붙는다 | [ADR-007](06-ADR-아키텍처-결정-기록.md#adr-007), [ADR-017](06-ADR-아키텍처-결정-기록.md#adr-017) |
 | 운영성 | 요청 ID(`X-Request-ID`)를 executor까지 전달, 감사 로그, 실패마다 오류 id, 두 DB 풀의 `application_name` 구분 | [03 운영자 가이드](03-운영자-가이드.md) |
-| 변경 용이성 | 프롬프트, skill, tool은 파일이고 재배포 없이 바꾼다. 설정 키는 테스트가 설정 파일과 맞는지 확인한다. 이벤트와 멈춤 요청은 계약 한 곳에서 정의한다 | [01 8절](01-소스코드-설명서.md#8-기능-추가-가이드) |
+| 변경 용이성 | 프롬프트, skill, tool은 파일이고 코드 변경 없이 바꾼다. 설정 키는 테스트가 설정 파일과 맞는지 확인한다. 이벤트와 멈춤 요청은 계약 한 곳에서 정의한다 | [01 8절](01-소스코드-설명서.md#8-기능-추가-가이드) |
 | Agent의 폭주 방지 | 턴당 모델 호출 40회, 같은 도구의 연속 실패 3회(어떤 오류든 5회), 그래프 재귀 한도 200, 분석 담당의 무응답 2회, 대화 요약(3만 토큰 어림) | [01 3.4절](01-소스코드-설명서.md#34-agent) |
 
-부하 측정값은 `docs/load-design.md`에 있다(로컬, mock LLM 기준). 운영 환경의 값은 아니다.
+부하 측정값은 `docs/load-design.md`에 있다(개발 장비, mock LLM 기준). 운영 환경의 값은 아니다.
 
 ---
 
@@ -426,13 +423,13 @@ workflow `dtest.analyst`(`src/workflows/dtest/analyst.py`)가 LangGraph graph를
 
 | 요구 | ADR | 핵심 코드 |
 |---|---|---|
-| N-1 단일 컨테이너 | [ADR-001](06-ADR-아키텍처-결정-기록.md#adr-001) | `src/dtest/entry.py`, `src/dtest/worker/runtime.py` |
+| N-1 프로세스 하나 | [ADR-001](06-ADR-아키텍처-결정-기록.md#adr-001) | `src/dtest/entry.py`, `src/dtest/worker/runtime.py` |
 | N-3 기다림에 자원을 쓰지 않음 | [ADR-003](06-ADR-아키텍처-결정-기록.md#adr-003) | `src/dtest/worker/scheduler.py`의 `_wait`, `src/dtest/agent/graph.py`의 `run_turn` |
 | N-4 이어 가기, 중복 방지 | [ADR-002](06-ADR-아키텍처-결정-기록.md#adr-002), [ADR-003](06-ADR-아키텍처-결정-기록.md#adr-003), [ADR-006](06-ADR-아키텍처-결정-기록.md#adr-006) | `src/dtest/worker/scheduler.py`의 `_claim`·`_heartbeat`, `src/dtest/agent/tools/analysis.py`의 `_once`·`_claim_folder`, `src/dtest/core/executor/sources.py` |
 | N-2, N-5 부하와 DB 연결 | [ADR-005](06-ADR-아키텍처-결정-기록.md#adr-005), [ADR-012](06-ADR-아키텍처-결정-기록.md#adr-012), [ADR-014](06-ADR-아키텍처-결정-기록.md#adr-014) | `src/dtest/core/checkpoints.py`, `src/dtest/core/events.py`, `src/dtest/core/bootstrap.py` |
 | N-6 실행 전 승인 | [ADR-003](06-ADR-아키텍처-결정-기록.md#adr-003), [ADR-018](06-ADR-아키텍처-결정-기록.md#adr-018) | `src/dtest/agent/tools/analysis.py`의 `propose_plans`·`run_custom_code`·`_auto_run`, `src/dtest/api_service/services/hitl.py` |
 | N-7 신원 | [ADR-008](06-ADR-아키텍처-결정-기록.md#adr-008), [ADR-009](06-ADR-아키텍처-결정-기록.md#adr-009), [ADR-020](06-ADR-아키텍처-결정-기록.md#adr-020) | `src/dtest/api_service/deps.py`, `src/dtest/api_service/services/api_clients.py`, `src/dtest/core/service_headers.py` |
-| N-8 내부망 | [ADR-011](06-ADR-아키텍처-결정-기록.md#adr-011), [ADR-019](06-ADR-아키텍처-결정-기록.md#adr-019) | `app.py`, `src/dtest/entry.py`, `src/dtest/api_service/paths.py` |
+| N-8 gaia 템플릿 | [ADR-011](06-ADR-아키텍처-결정-기록.md#adr-011), [ADR-019](06-ADR-아키텍처-결정-기록.md#adr-019) | `app.py`, `src/dtest/entry.py`, `src/dtest/api_service/paths.py` |
 | N-9 Redis 무접근제어 | [ADR-007](06-ADR-아키텍처-결정-기록.md#adr-007), [ADR-017](06-ADR-아키텍처-결정-기록.md#adr-017) | `src/dtest/worker/executor_events.py`, `src/dtest/core/redis_client.py` |
 | F-1 채팅과 SSE | [ADR-002](06-ADR-아키텍처-결정-기록.md#adr-002), [ADR-012](06-ADR-아키텍처-결정-기록.md#adr-012) | `src/dtest/api_service/services/runs.py`, `src/dtest/api_service/sse.py`, `src/dtest/api_service/routers/sessions.py` |
 | F-2, F-7 계획과 워크플로우 | [ADR-004](06-ADR-아키텍처-결정-기록.md#adr-004), [ADR-018](06-ADR-아키텍처-결정-기록.md#adr-018) | `src/dtest/agent/middleware/persona.py`, `src/dtest/agent/plan_format.py`, `src/dtest/core/workflows/` |
