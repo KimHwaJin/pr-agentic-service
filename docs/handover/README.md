@@ -14,7 +14,6 @@
 | [04-유지보수-가이드](04-유지보수-가이드.md) | 작업 규칙, 변경 체크리스트, 함께 고칠 문서, 의존성, 정기 점검, 남은 일 | 개발자, 운영자 |
 | [05-SDD-소프트웨어-설계서](05-SDD-소프트웨어-설계서.md) | 요구사항과 제약, 아키텍처 뷰, 동적 설계, 인터페이스, 품질 속성, 추적표 | 설계 검토자 |
 
-이전 세트(`00-handover.md`, `01-source-guide.md`, `02-db-logical.md`, `03-db-physical.md`, `04-operator-guide.md`, 2026-11-22 기준)는 이 세트로 대체했다.
 
 ---
 
@@ -167,20 +166,6 @@ flowchart LR
 | 지표와 경보 | 지표 대시보드가 없다. 상태는 `/api/v1/healthz`, 로그, DB 조회로 본다 |
 | 분석 자산 | `src/dtest/assets/`의 skill과 tool은 예시 수준이다 |
 | executor 쪽 사안(2026-11-22 부하 측정 기록) | 실행 제출(`POST /executions`)이 동시 요청에서 초 단위로 느려짐(초당 3~7건), 실행 목록 조회의 간헐적 500, 메모리 한도로 런타임 배정이 12~13초씩 멈춤. executor 담당에게 전달한 상태였다. 지금 상태는 executor 담당에게 확인한다([03 2절](03-운영자-가이드.md#2-부하를-받는-지점)) |
-
----|---|
-| `docs/internal-network.md` | gaia 템플릿 반영 방법, gaia 대화 격리 |
-| `docs/operations.md` | 운영 메모 |
-| `docs/load-design.md` | 부하 설계 원칙과 측정 기록 |
-| `docs/api-guide.md` | 프론트엔드 연동(API, SSE, HITL) |
-| `docs/design/` | 설계 문서 |
-| `docs/specs/` | 서비스 간 인증, SSO 확인 절차, Workflow 1.0 |
-| `docs/gateway/` | executor, batch 게이트웨이 명세(외부 호출자용) |
-| `docs/tool-authoring.md` | 분석 tool 파일 작성 규칙 |
-| `docs/phoenix-tracing.md` | Phoenix 추적 |
-| `docs/deliverables/` | 개발 산출물(아키텍처, ERD, Table 정의서, 매뉴얼, Redis 정의서) |
-| `docs/reviews/` | run API 검토 기록, API 점검 체크리스트, 도구 목록 |
-| `config.example.yml` | 모든 설정 키의 설명 |
 
 ---
 
