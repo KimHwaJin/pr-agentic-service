@@ -1,13 +1,13 @@
 # pr-agentic-service 아키텍처 결정 기록 (ADR)
 
-기준: 저장소 `pr-agentic-service` `main` `a6448aa` (2026-12-14, `internal/gaia` `003fb4b`와 같은 내용), 스키마 리비전 `0009`
+기준: 스키마 리비전 `0009`
 
-설계 전체 그림은 [05 SDD](05-SDD-소프트웨어-설계서.md), 코드 위치는 [01 소스코드 설명서](01-소스코드-설명서.md)에 있다. 경로는 `internal/gaia` 기준이다.
+설계 전체 그림은 [05 SDD](05-SDD-소프트웨어-설계서.md), 코드 위치는 [01 소스코드 설명서](01-소스코드-설명서.md)에 있다.
 
 ## 읽는 법
 
 - 결정 하나가 항목 하나다. 각 항목은 **상태, 맥락, 결정, 검토한 대안, 결과(얻은 것과 치른 것), 근거**로 적는다.
-- 이 저장소에는 ADR 파일이 따로 없었다. 설계 문서(`docs/design/`), 스펙(`docs/specs/`), 부하 설계(`docs/load-design.md`), 운영 메모(`docs/operations.md`), 내부망 문서(`docs/internal-network.md`)와 코드 주석에 흩어져 있던 결정을 이번에 모았다.
+- ADR 파일이 따로 없었다. 설계 문서(`docs/design/`), 스펙(`docs/specs/`), 부하 설계(`docs/load-design.md`), 운영 메모(`docs/operations.md`), gaia 템플릿 반영 문서(`docs/internal-network.md`)와 코드 주석에 흩어져 있던 결정을 이번에 모았다.
 - 날짜는 근거 문서에 적힌 날짜다. 근거 문서에 날짜가 없으면 적지 않았다.
 - "검토한 대안"에는 근거 문서에 기록이 남은 것만 적었다. 기록이 없으면 없다고 적었다.
 - 상태: `채택`(현재 코드가 따른다), `대체됨`(뒤 결정이 바꿨다), `유보`(정하지 않았다).
@@ -17,7 +17,7 @@
 
 | 번호 | 결정 | 상태 |
 |---|---|---|
-| [ADR-001](#adr-001) | API와 Worker를 한 프로세스, 한 컨테이너에 둔다 | 채택 |
+| [ADR-001](#adr-001) | API와 Worker를 한 프로세스에 둔다 | 채택 |
 | [ADR-002](#adr-002) | run 큐는 PostgreSQL 표와 lease로 하고, 깨우기는 Redis 신호로 한다 | 채택 |
 | [ADR-003](#adr-003) | 기다림은 LangGraph `interrupt`와 체크포인트로 하고, 세션에는 run을 하나만 둔다 | 채택 |
 | [ADR-004](#adr-004) | Agent는 그래프 하나로 두고, 담당자는 middleware가 바꾸는 상태값으로 한다 | 채택 |
@@ -27,7 +27,7 @@
 | [ADR-008](#adr-008) | API 키는 한 사람의 것이고, 호출자의 `X-User-Id`를 읽지 않는다 | 채택 |
 | [ADR-009](#adr-009) | 서비스 간 인증은 키 방식만 쓰고, 외부 입구와 tenant 승인을 이 서비스로 모은다 | 채택(신원 규칙은 ADR-008이 바꿈) |
 | [ADR-010](#adr-010) | gaia로 들어온 대화는 전용 프로젝트에 격리한다 | 채택 |
-| [ADR-011](#adr-011) | 내부망에서는 gaia 템플릿의 앱에 붙고, 코드는 두 브랜치로 유지한다 | 채택 |
+| [ADR-011](#adr-011) | gaia 템플릿의 앱에 붙고, 코드는 `src/dtest/` 아래에 둔다 | 채택 |
 | [ADR-012](#adr-012) | 이벤트는 PostgreSQL에 저장하고 Redis 발행/구독으로 퍼뜨리며, 프로세스당 구독은 하나다 | 채택 |
 | [ADR-013](#adr-013) | 프로젝트 메모리는 주제별 짧은 Markdown과 백그라운드 정리로 한다 | 채택 |
 | [ADR-014](#adr-014) | DB 연결 예산에 맞춰 풀 크기와 동시 실행 수를 정한다 | 채택 |
@@ -41,15 +41,15 @@
 ---
 
 <a id="adr-001"></a>
-## ADR-001. API와 Worker를 한 프로세스, 한 컨테이너에 둔다
+## ADR-001. API와 Worker를 한 프로세스에 둔다
 
 - 상태: 채택 (2026-10-13 1차 구현 기준)
 
-**맥락.** 배포 조건이 "1레포 1Deployment, 단일 컨테이너, CPU 기반 HPA"다. 사용자는 약 200명이다.
+**맥락.** 서비스 하나를 프로세스 하나로 띄우고, 인스턴스 수를 CPU 사용량 기준으로 조절하는 것이 실행 조건이다. 사용자는 약 200명이다.
 
 **결정.**
 - 인스턴스 하나가 uvicorn 프로세스 하나로 API와 Worker(run 실행, executor 이벤트 소비, 배치 리포트, 메모리 정리, 정리 작업)를 함께 띄운다.
-- `RUN_MODE`(`all`, `api`, `worker`)로 나눠 띄울 수 있게 해 둔다. 현재 배포는 `all`이다.
+- `RUN_MODE`(`all`, `api`, `worker`)로 나눠 띄울 수 있게 해 둔다. 현재는 `all`로 쓴다.
 - 이를 위해 `api_service`가 Agent 그래프를 직접 부르지 않게 한다([01 2절](01-소스코드-설명서.md#2-계층-구조와-의존-규칙)).
 
 **검토한 대안.** 인스턴스 안에서 uvicorn 프로세스를 늘리는 것. 프로세스를 늘리면 백그라운드 루프와 DB 풀이 곱절이 되므로 택하지 않았다(`docs/load-design.md`).
@@ -131,7 +131,7 @@
 
 **검토한 대안.** 근거 문서에 기록된 대안은 없다. 문서는 기존 saver와의 측정값만 남기고 있다.
 
-**결과.** 로컬 측정(PostgreSQL 16, 풀 16, 동시 턴 32개 × 10단계)에서 전체 시간이 1.95~2.30초에서 0.70~0.73초로 줄었고 동시에 일하는 DB 연결이 1개에서 16개가 되었다. 대신 라이브러리 내부 구조에 기대므로 버전을 올릴 때마다 테스트로 확인해야 한다.
+**결과.** 개발 장비 측정(PostgreSQL 16, 풀 16, 동시 턴 32개 × 10단계)에서 전체 시간이 1.95~2.30초에서 0.70~0.73초로 줄었고 동시에 일하는 DB 연결이 1개에서 16개가 되었다. 대신 라이브러리 내부 구조에 기대므로 버전을 올릴 때마다 테스트로 확인해야 한다.
 
 **근거.** `docs/load-design.md` "checkpoint 저장이 한 줄로 서던 문제 (2026-10-31)", `src/dtest/core/checkpoints.py`, `pyproject.toml`.
 
@@ -150,7 +150,7 @@
 
 **검토한 대안.** INLINE으로 보내는 안. 공유 저장소 쓰기와 정리 작업이 없어지는 장점이 있었다. 그러나 256KiB를 넘는 코드는 PATH로 보내야 해서 경로가 둘이 되고, 재전송 멱등성 때문에 보낸 본문을 우리 쪽에 보관해야 하며, 실패한 요청 본문이 executor 로그에 남을 수 있어 PATH를 유지했다.
 
-**결과.** 인스턴스가 공유 저장소를 쓰기 가능하게 마운트해야 하고(배포 조건), 보존 정리 루프가 필요하다. 공유 저장소 없이 시험할 때는 `EXECUTOR_IO_MODE=api`(`core/executor/testmode/`)를 쓴다. 이 모드는 시험 환경 전용이다.
+**결과.** 인스턴스가 공유 저장소를 쓰기 가능하게 마운트해야 하고(실행 조건), 보존 정리 루프가 필요하다. 공유 저장소 없이 시험할 때는 `EXECUTOR_IO_MODE=api`(`core/executor/testmode/`)를 쓴다. 이 모드는 시험 환경 전용이다.
 
 **근거.** `docs/design/01-code-sources.md` 4장·5장, `src/dtest/core/executor/sources.py`, `src/dtest/core/executor/storage.py`.
 
@@ -211,11 +211,11 @@
 - 다른 tenant의 마지막 활성 키가 폐기되면 pr-batch에 그 tenant의 배치를 끄라고 요청한다(2026-11-01).
 - 키의 종류를 일반 키와 마스터 키로 나눈다(2026-11-08, 리비전 `0008`). 게이트웨이의 조회 범위만 다르다. 잃어버린 키는 재발급한다.
 - 관리자 API는 키로 부를 수 없다.
-- 하위 호환은 두지 않고 세 서비스를 같은 시점에 배포했다.
+- 하위 호환은 두지 않고 세 서비스를 같은 시점에 바꿨다.
 
 **검토한 대안.** 근거 문서에 기록된 대안은 없다. 스펙은 Redis를 서비스별로 나누지 않고 하나를 같이 쓰는 것을 "알고 가는 위험"으로 적고 있다(executor와 같은 Redis를 쓰는 쪽은 우리 로그인 세션 키를 직접 쓸 수 있다).
 
-**결과.** 새 tenant를 위해 executor와 pr-batch의 설정을 바꾸거나 다시 배포할 일이 없다. 대신 게이트웨이가 tenant의 유일한 경계이고, `EXECUTOR_API_KEY`와 `BATCH_API_KEY`는 모든 tenant의 권한을 가진 비밀이다. stg와 prd에서는 배포 Secret으로만 넣는다.
+**결과.** 새 tenant를 위해 executor와 pr-batch의 설정을 바꾸거나 다시 띄울 일이 없다. 대신 게이트웨이가 tenant의 유일한 경계이고, `EXECUTOR_API_KEY`와 `BATCH_API_KEY`는 모든 tenant의 권한을 가진 비밀이다. stg와 prd에서는 비밀값으로만 넣는다.
 
 **근거.** `docs/specs/service-auth.md` 1장·3장·6장·7장·11장, `docs/operations.md` 1장, `docs/design/04-executor-bff.md`, `src/dtest/api_service/routers/executor.py`, `src/dtest/api_service/routers/batch.py`.
 
@@ -240,23 +240,22 @@
 **근거.** `docs/internal-network.md` "gaia 채팅에서 쓰기", "gaia 접근 키 검사와 우리 경로", `src/dtest/core/gaia_scope.py`, `src/dtest/gaia_bridge/identity.py`, `src/dtest/worker/scheduler.py`의 `_context`.
 
 <a id="adr-011"></a>
-## ADR-011. 내부망에서는 gaia 템플릿의 앱에 붙고, 코드는 두 브랜치로 유지한다
+## ADR-011. gaia 템플릿의 앱에 붙고, 코드는 `src/dtest/` 아래에 둔다
 
-- 상태: 채택 (두 브랜치 동기화 규칙 2026-10-31)
+- 상태: 채택
 
-**맥락.** 내부망은 사내 코드 템플릿(gaia)의 구조를 따라야 한다. 템플릿이 FastAPI 앱을 만들고 `main()`에서 앱의 lifespan을 자기 것으로 바꾼다. 내부망 이미지는 Python 3.11이다.
+**맥락.** 사내 코드 템플릿(gaia)의 구조를 따라야 한다. 템플릿이 FastAPI 앱을 만들고 `main()`에서 앱의 lifespan을 자기 것으로 바꾼다. 실행 환경의 Python은 3.11이다.
 
 **결정.**
-- `internal/gaia` 브랜치는 서비스 코드를 모두 `src/dtest/` 아래에 두고 import를 `src.dtest.`로 시작한다. `main` 브랜치는 기존 구조(`src/` 바로 아래)를 유지한다.
+- 서비스 코드를 모두 `src/dtest/` 아래에 두고 import를 `src.dtest.`로 시작한다.
 - 코드가 템플릿과 만나는 곳은 `app.py`의 `attach` 호출, `src/workflows/dtest/analyst.py`, 그리고 마지막 노드를 감싸는 템플릿 함수(`src.common.return_node.gaia_return_adapter`, 템플릿 밖에서는 감싸지 않는다)다. 템플릿의 파일은 고치지 않는다.
 - 시작과 종료는 ASGI 미들웨어 `DtestLifespan`이 lifespan 메시지를 먼저 받아 처리한다.
 - 우리 미들웨어, 오류 형식, OpenAPI 보정은 우리 경로에만 건다(`OwnPaths`). 템플릿의 접근 키 검사는 우리 경로만 건너뛴다.
-- 모든 변경은 `main`과 `internal/gaia` 두 브랜치에 반영한다. `main`의 변경은 `git merge main`으로 가져온다. 마이그레이션 리비전 번호는 두 브랜치가 같다.
 - FastAPI는 0.137 미만으로 묶는다. 0.137부터 include한 라우터가 `.path` 없는 객체가 되어 템플릿의 계측기가 요청마다 오류를 낸다.
 
 **검토한 대안.** 근거 문서에 기록된 대안은 없다.
 
-**결과.** 같은 코드가 템플릿 안팎에서 돈다(템플릿 밖에서는 `src/dtest/local.py`). 대신 두 브랜치를 계속 맞춰야 하고, `main`에 새 파일을 만들면 병합 뒤 `src/dtest/` 아래로 옮기고 import를 고쳐야 한다. `main`에서 Python 3.12 전용 문법을 쓰면 병합 때 고쳐야 한다. 내부망에서는 로깅을 템플릿과 HCP 라이브러리가 맡고 `attach`는 로깅 설정을 하지 않는다([README 6.3절](README.md#63-알려진-한계)).
+**결과.** 같은 코드가 템플릿 안팎에서 돈다(템플릿 밖에서는 `src/dtest/local.py`). 대신 새 파일은 `src/dtest/` 아래에 만들고 import를 `src.dtest.`로 써야 하며, Python 3.12 전용 문법은 쓸 수 없다. 로깅은 템플릿과 HCP 라이브러리가 맡고 `attach`는 로깅 설정을 하지 않는다([README 6.3절](README.md#63-알려진-한계)).
 
 **근거.** `docs/internal-network.md`, `src/dtest/entry.py`, `src/dtest/api_service/paths.py`, `pyproject.toml`의 FastAPI 제약 주석, `tests/test_entry.py`.
 
@@ -276,7 +275,7 @@
 
 **검토한 대안.** 토큰마다 Redis로 발행하는 방식(개선 전 구현). 발행 부하 때문에 50ms 묶음으로 바꿨다. executor 진행 이벤트를 모두 저장하는 방식 대신 `execution_completed` 요약만 저장한다.
 
-**결과.** 로컬 측정(mock LLM, 프로세스 1개, 가상 사용자 50명)에서 개선 전 9.5턴/초가 개선 후 14.4턴/초가 되었다. 대신 저장하지 않는 이벤트는 다시 붙었을 때 재생되지 않는다. `run_events`는 `RUN_EVENT_RETENTION_DAYS`(30일) 뒤 지운다.
+**결과.** 개발 장비 측정(mock LLM, 프로세스 1개, 가상 사용자 50명)에서 개선 전 9.5턴/초가 개선 후 14.4턴/초가 되었다. 대신 저장하지 않는 이벤트는 다시 붙었을 때 재생되지 않는다. `run_events`는 `RUN_EVENT_RETENTION_DAYS`(30일) 뒤 지운다.
 
 **근거.** `docs/load-design.md` "설계 원칙", "측정", `src/dtest/core/events.py`, `src/dtest/api_service/sse.py`.
 
@@ -309,7 +308,7 @@
 **결정.**
 - 앱 풀 `DB_POOL_SIZE` 3(overflow 3), 체크포인트·store 풀 `CHECKPOINT_POOL_SIZE` 8로 한다. 인스턴스당 최대 14다.
 - 체크포인트 풀은 `RUN_CONCURRENCY`의 절반 이상이어야 하므로 동시 턴을 인스턴스당 32에서 16으로 같이 내렸다.
-- HPA는 최소 2, 최대 4다.
+- 인스턴스는 최소 2개, 최대 4개로 잡는다.
 - 두 풀은 `pg_stat_activity.application_name`으로 구분한다(`pr-agentic-app`, `pr-agentic-graph`).
 - 체크포인트 풀의 연결은 빌려줄 때마다 상태를 확인하고 TCP keepalive를 건다(중간 장비가 조용한 연결을 끊는 문제).
 
@@ -317,7 +316,7 @@
 
 **결과.** 2026-11-01 기록 기준으로 세 서비스가 모두 최대로 늘어도 합계 84다. 측정(실제 LLM, 턴 32개 동시 시작)에서 앱 풀이 꽉 찬 것은 시작 1초뿐이었고 체크포인트 풀의 동시 사용 최대는 9였다. 운영 DB의 `max_connections`와 다른 서비스의 풀 크기는 그 뒤 바뀌었을 수 있으므로 [03 2절](03-운영자-가이드.md#2-부하를-받는-지점)의 계산을 현재 값으로 다시 한다.
 
-**근거.** `docs/load-design.md` "운영 튜닝", "공용 DB 연결 예산 (2026-11-01)", `src/dtest/core/config.py`, `src/dtest/core/bootstrap.py`의 `checkpoint_pool`, `deploy/kubernetes/deployment.yml`.
+**근거.** `docs/load-design.md` "운영 튜닝", "공용 DB 연결 예산 (2026-11-01)", `src/dtest/core/config.py`, `src/dtest/core/bootstrap.py`의 `checkpoint_pool`.
 
 <a id="adr-015"></a>
 ## ADR-015. 오류 응답은 executor와 같은 한 형식으로 한다
@@ -343,19 +342,19 @@
 
 - 상태: 채택
 
-**맥락.** 인스턴스 여러 개가 동시에 뜨고, 롤링 배포 동안 두 버전의 코드가 같은 DB를 쓴다.
+**맥락.** 인스턴스 여러 개가 동시에 뜨고, 인스턴스를 하나씩 교체하는 동안 두 버전의 코드가 같은 DB를 쓴다.
 
 **결정.**
 - `AUTO_MIGRATE`가 true(기본)면 시작할 때 마이그레이션을 실행한다. advisory lock(`7340001`)으로 한 인스턴스만 실행한다.
 - 한 번의 `migrate()`가 pgvector 확장, Alembic 리비전, LangGraph 체크포인트·store 표, 이전 메모리 형식의 이전, 워크플로우 벡터 색인을 차례로 맞춘다.
 - 마이그레이션은 이전 버전 코드가 계속 동작하도록 쓴다(컬럼 추가, 인덱스 추가).
-- 운영(prd)은 `AUTO_MIGRATE`를 false로 두고 배포 단계에서 `python scripts/migrate.py`를 따로 실행하는 것을 권장한다.
+- 운영(prd)은 `AUTO_MIGRATE`를 false로 두고 새 버전이 뜨기 전에 `migrate()`를 따로 한 번 실행하는 것을 권장한다.
 
 **검토한 대안.** 운영에서도 기동 때 자동으로 올리는 방식. 마이그레이션이 실패하면 모든 인스턴스가 시작에 실패하고, 이전 버전 인스턴스가 이미 내려갔으면 서비스가 멈추므로 운영은 따로 실행을 권장한다.
 
-**결과.** dev와 stg는 배포만 하면 스키마가 맞는다. 현재 `config.yml`의 값은 `AUTO_MIGRATE: true`이고 환경별 파일에서 바꾸지 않았다. 운영 전환 때 권장대로 바꿀지 정해야 한다([04 4절](04-유지보수-가이드.md#4-릴리스와-배포)).
+**결과.** dev와 stg는 새 버전을 띄우기만 하면 스키마가 맞는다. 현재 `config.yml`의 값은 `AUTO_MIGRATE: true`이고 환경별 파일에서 바꾸지 않았다. 운영 전환 때 권장대로 바꿀지 정해야 한다([04 4절](04-유지보수-가이드.md#4-버전을-바꿀-때)).
 
-**근거.** `docs/operations.md` 3장, `src/dtest/core/bootstrap.py`의 `migrate`, `scripts/migrate.py`.
+**근거.** `docs/operations.md` 3장, `src/dtest/core/bootstrap.py`의 `migrate`.
 
 <a id="adr-017"></a>
 ## ADR-017. Redis는 6.2 이상, 운영은 Sentinel로 붙는다
@@ -366,15 +365,15 @@
 
 **결정.**
 - 서버는 Redis 6.2 이상이다. 처리하다 죽은 소비자의 항목을 `XAUTOCLAIM`으로 가져오기 때문이다.
-- `REDIS_MODE=standalone`(로컬, dev, stg)은 `REDIS_URL`로, `REDIS_MODE=sentinel`(prd)은 Sentinel이 알려 주는 현재 마스터의 DB 0번으로 붙는다. 새 연결마다 Sentinel에 묻으므로 장애 전환에 재시작이 필요 없다.
+- `REDIS_MODE=standalone`(dev, stg)은 `REDIS_URL`로, `REDIS_MODE=sentinel`(prd)은 Sentinel이 알려 주는 현재 마스터의 DB 0번으로 붙는다. 새 연결마다 Sentinel에 묻으므로 장애 전환에 재시작이 필요 없다.
 - 응답 없는 서버는 오류를 내지 않으므로 명령은 15초, 구독은 15초 조용하면 PING으로 확인해 다시 붙는다.
 - `REDIS_SENTINEL_AUTH`는 사내 가이드대로 AES로 암호화한 값이고 HCP 라이브러리로 푼다.
 
 **검토한 대안.** Sentinel 구성의 노드 하나를 `REDIS_URL`로 직접 가리키는 방식. 우리 명령은 모두 쓰기라 그 노드가 마스터가 아니게 되면 `READONLY` 오류로 멈추므로 쓰지 않는다.
 
-**결과.** 로컬 Sentinel 구성에서 잰 값으로, 마스터 프로세스가 죽으면 쓰기 재개까지 5~9초, 응답 없이 멈추면 약 16초다. 전환 직전 몇 초의 로그인 세션과 executor 이벤트는 새 마스터에 없을 수 있다. 사용자는 다시 로그인하고, 빠진 이벤트는 `MissedEventRecovery`가 메운다. HCP 라이브러리가 없으면 `sentinel` 모드는 시작할 때 오류로 멈춘다.
+**결과.** 개발 장비의 Sentinel 구성에서 잰 값으로, 마스터 프로세스가 죽으면 쓰기 재개까지 5~9초, 응답 없이 멈추면 약 16초다. 전환 직전 몇 초의 로그인 세션과 executor 이벤트는 새 마스터에 없을 수 있다. 사용자는 다시 로그인하고, 빠진 이벤트는 `MissedEventRecovery`가 메운다. HCP 라이브러리가 없으면 `sentinel` 모드는 시작할 때 오류로 멈춘다.
 
-**근거.** `docs/operations.md` 9장, `docs/deliverables/09-redis-definition.md`, `src/dtest/core/redis_client.py`, `scripts/check_redis_sentinel.py`.
+**근거.** `docs/operations.md` 9장, `docs/deliverables/09-redis-definition.md`, `src/dtest/core/redis_client.py`.
 
 <a id="adr-018"></a>
 ## ADR-018. 모델은 평평한 호출 목록을 쓰고 서버가 Workflow 1.0 문서로 바꾼다
@@ -406,13 +405,13 @@
 - liveness는 `GET /api/v1/healthz`다. Worker의 루프가 하나라도 스스로 끝났으면 503을 준다. 로그인 없이 부른다.
 - readiness는 템플릿의 `GET /api/admin/appReady`다. uvicorn은 startup이 끝나야 포트를 열므로 우리 준비가 끝난 뒤에야 응답한다.
 - 우리 시작이 실패하면 `lifespan.startup.failed`를 보내 프로세스를 끝낸다.
-- 종료는 preStop 5초, uvicorn 연결 종료 대기 20초, 진행 중인 턴 마무리 최대 20초, lease 반납 순서이고 `terminationGracePeriodSeconds`는 60초다.
+- 종료는 uvicorn 연결 종료 대기 20초, 진행 중인 턴 마무리 최대 20초, lease 반납 순서다. 종료 유예는 이 순서가 끝날 만큼 준다.
 
 **검토한 대안.** 근거 문서에 기록된 대안은 없다.
 
 **결과.** 루프가 죽은 인스턴스는 재시작된다. liveness는 DB와 Redis의 상태를 보지 않으므로 그쪽 장애로 인스턴스가 재시작되지는 않는다.
 
-**근거.** `docs/internal-network.md` "시작과 종료", `src/dtest/entry.py`, `src/dtest/worker/runtime.py`의 `stop`, `deploy/kubernetes/deployment.yml`.
+**근거.** `docs/internal-network.md` "시작과 종료", `src/dtest/entry.py`, `src/dtest/worker/runtime.py`의 `stop`.
 
 <a id="adr-020"></a>
 ## ADR-020. 사용자 id는 소문자 사번으로 하고 세 서비스가 같이 쓴다
@@ -444,7 +443,7 @@
 | DD-002 | API 키의 만료일 | 유보([ADR-008](#adr-008)의 남는 위험) |
 | DD-003 | `messages`, `runs`, `batch_report_jobs`, `memory_history`, `workflow_query_vectors`의 보존 정책 | 유보([02 5절](02-DB-설계서.md#5-보존과-증가)) |
 | DD-004 | 프로젝트 공유. `project_members` 표와 역할(`owner`, `editor`)만 준비되어 있다 | 유보 |
-| DD-005 | 운영(prd)의 `AUTO_MIGRATE`를 false로 두고 배포 단계에서 따로 실행할지 | 유보([ADR-016](#adr-016)) |
+| DD-005 | 운영(prd)의 `AUTO_MIGRATE`를 false로 두고 새 버전이 뜨기 전에 따로 실행할지 | 유보([ADR-016](#adr-016)) |
 | DD-006 | 로그인 세션용 Redis를 executor와 나눌지. 지금은 하나를 같이 쓰는 것을 알고 가는 위험으로 둔다 | 유보([ADR-009](#adr-009)) |
-| DD-007 | 내부망 진입점에서 요청 id 덧붙임과 키 가림 필터를 설치할지 | 유보([README 6.3절](README.md#63-알려진-한계)) |
+| DD-007 | `app.py` 진입점에서 요청 id 덧붙임과 키 가림 필터를 설치할지 | 유보([README 6.3절](README.md#63-알려진-한계)) |
 | DD-008 | 지표 수집과 경보 | 유보 |
