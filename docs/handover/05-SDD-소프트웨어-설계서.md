@@ -73,16 +73,16 @@ flowchart LR
 
 | 외부 요소 | 관계 | 계약 |
 |---|---|---|
-| 브라우저(프런트엔드) | 채팅, SSE, 관리 화면 | `docs/api-guide.md`, OpenAPI |
-| 다른 서비스·에이전트 | 게이트웨이로 executor와 batch 사용 | `docs/gateway/` |
-| gaia | workflow `dtest.analyst`로 호출 | `docs/internal-network.md` |
+| 브라우저(프런트엔드) | 채팅, SSE, 관리 화면 | OpenAPI |
+| 다른 서비스·에이전트 | 게이트웨이로 executor와 batch 사용 |  |
+| gaia | workflow `dtest.analyst`로 호출 |  |
 | PostgreSQL | 상태의 원본이자 인스턴스 사이의 조율 수단(큐, lease, advisory lock) | [02 DB 설계서](02-DB-설계서.md) |
-| Redis | 로그인 세션, 이벤트 발행/구독, run 깨우기, executor 이벤트 Stream | `docs/deliverables/09-redis-definition.md` |
+| Redis | 로그인 세션, 이벤트 발행/구독, run 깨우기, executor 이벤트 Stream |  |
 | executor | 코드 실행, 결과, Artifact | executor의 인수인계 문서 |
-| batch | 배치 등록과 실행 | `docs/gateway/batch-gateway.md` |
+| batch | 배치 등록과 실행 |  |
 | 공유 저장소 | 우리가 코드 파일을 쓰고 executor가 결과를 쓴다 | [02 6.1절](02-DB-설계서.md#61-공유-pv) |
 | LLM·임베딩 게이트웨이 | 채팅 모델, 임베딩(워크플로우 검색) | 설정 `MODELS`, `EMBEDDING_*` |
-| SSO | 사번과 이름 확인 | `docs/specs/sso-check.md`, `src/dtest/idp_login.py` |
+| SSO | 사번과 이름 확인 | `src/dtest/idp_login.py` |
 
 ---
 
@@ -90,7 +90,7 @@ flowchart LR
 
 ### 3.1 기능 요구사항
 
-받은 요구사항 17개(번호 1~11, 14~19)는 `docs/requirements-tc/README.md`에 시나리오와 테스트 케이스로 정리되어 있다. 아래 표의 "요구" 칸은 그 번호다.
+받은 요구사항은 17개(번호 1~11, 14~19)다. 아래 표의 "요구" 칸은 그 번호다.
 
 | 번호 | 요구사항 | 요구 | 설계에서 맡는 곳 |
 |---|---|---|---|
@@ -108,18 +108,18 @@ flowchart LR
 
 ### 3.2 비기능 요구사항과 제약
 
-| 번호 | 요구사항·제약 | 출처 |
-|---|---|---|
-| N-1 | 서비스 하나를 프로세스 하나로 띄운다. 인스턴스 수는 CPU 사용량 기준으로 늘리고 줄인다 | `docs/load-design.md`, `docs/design/00-design-draft.md` |
-| N-2 | 사용자 약 200명 | `docs/load-design.md` |
-| N-3 | 사용자 확인과 executor 실행은 몇 초에서 며칠까지 걸린다. 그동안 인스턴스 자원을 잡지 않는다 | `docs/design/00-design-draft.md` |
-| N-4 | 인스턴스가 죽거나 교체되어도 진행 중인 턴이 이어진다. 같은 코드를 executor에 두 번 실행하지 않는다 | `docs/design/00-design-draft.md` |
-| N-5 | 저장소는 PostgreSQL DB 하나와 Redis. DB는 executor, batch와 같이 쓴다 | `docs/design/00-design-draft.md`, `docs/load-design.md` |
-| N-6 | 코드 실행 전에 사용자의 승인을 받는다 | `docs/design/00-design-draft.md` |
-| N-7 | 호출자의 신원은 서버가 확인한 값만 쓴다. 다른 tenant의 키로 우리 사용자의 데이터가 열리지 않는다 | `docs/specs/service-auth.md` 12장 |
-| N-8 | gaia 템플릿의 구조를 따른다. Python 3.11, 폐쇄망(CDN 없음), 문서 경로는 끈다 | `docs/internal-network.md` |
-| N-9 | Redis에는 접근 제어를 걸 수 없다 | `docs/specs/service-auth.md` 5장 |
-| N-10 | 비밀값은 코드와 함께 두지 않는다. API 키는 해시만 저장한다 | `docs/operations.md` 1장 |
+| 번호 | 요구사항·제약 |
+|---|---|
+| N-1 | 서비스 하나를 프로세스 하나로 띄운다. 인스턴스 수는 CPU 사용량 기준으로 늘리고 줄인다 |
+| N-2 | 사용자 약 200명 |
+| N-3 | 사용자 확인과 executor 실행은 몇 초에서 며칠까지 걸린다. 그동안 인스턴스 자원을 잡지 않는다 |
+| N-4 | 인스턴스가 죽거나 교체되어도 진행 중인 턴이 이어진다. 같은 코드를 executor에 두 번 실행하지 않는다 |
+| N-5 | 저장소는 PostgreSQL DB 하나와 Redis. DB는 executor, batch와 같이 쓴다 |
+| N-6 | 코드 실행 전에 사용자의 승인을 받는다 |
+| N-7 | 호출자의 신원은 서버가 확인한 값만 쓴다. 다른 tenant의 키로 우리 사용자의 데이터가 열리지 않는다 |
+| N-8 | gaia 템플릿의 구조를 따른다. Python 3.11, 폐쇄망(CDN 없음), 문서 경로는 끈다 |
+| N-9 | Redis에는 접근 제어를 걸 수 없다 |
+| N-10 | 비밀값은 코드와 함께 두지 않는다. API 키는 해시만 저장한다 |
 
 ---
 
@@ -317,7 +317,7 @@ stateDiagram-v2
 
 ### 6.1 REST (`/api/v1`)
 
-경로 목록은 [01 3.2절](01-소스코드-설명서.md#32-api_service), 프런트엔드 연동은 `docs/api-guide.md`, 게이트웨이 명세는 `docs/gateway/`에 있다. 설계 원칙만 적는다.
+경로 목록은 [01 3.2절](01-소스코드-설명서.md#32-api_service)에 있다. 설계 원칙만 적는다.
 
 - 시작과 재개는 `POST /sessions/{session_id}/runs` 하나다. 본문은 `input`(새 턴) 또는 `command.resume`(재개) 중 하나다. 응답은 `{run, resumed}`이고 202다.
 - `Idempotency-Key` 헤더를 받으면 같은 요청을 다시 보내도 같은 run을 돌려준다. 같은 키에 다른 본문이면 409다. 키는 `run_requests`에 하루 둔다.
@@ -380,14 +380,13 @@ workflow `dtest.analyst`(`src/workflows/dtest/analyst.py`)가 LangGraph graph를
 | 가용성 | 인스턴스 최소 2개. 인스턴스가 죽으면 lease 만료 뒤 다른 인스턴스가 체크포인트에서 이어 간다. 백그라운드 루프가 죽으면 liveness가 실패해 재시작된다 |  |
 | 정확성(중복 방지) | 세션에 run 하나, lease 소유자만 상태 변경, executor 부수 효과는 도구 호출당 한 번, 결정적 멱등 키, inbox의 `event_id` 중복 제거 | [01 7절](01-소스코드-설명서.md#7-지켜야-할-불변식) |
 | 확장성 | 인스턴스 수로 확장한다. 오래 기다리는 run은 자원을 잡지 않는다. SSE 연결 수와 Redis 연결 수가 무관하다. DB 연결은 인스턴스당 최대 14 |  |
-| 성능 | 토큰 50ms 묶음 발행, 체크포인트 비동기 저장(`durability="async"`)과 saver 락 제거, 사용자 30초·키 60초 캐시, 다른 tenant 키 주인 확인 결과 30초 캐시, 파일 자산 5초 간격 확인, HTTP 클라이언트 재사용 | `docs/load-design.md` |
+| 성능 | 토큰 50ms 묶음 발행, 체크포인트 비동기 저장(`durability="async"`)과 saver 락 제거, 사용자 30초·키 60초 캐시, 다른 tenant 키 주인 확인 결과 30초 캐시, 파일 자산 5초 간격 확인, HTTP 클라이언트 재사용 |  |
 | 보안 | SSO와 CSRF, 키는 해시만 저장하고 주인에 묶음, 다른 tenant의 키는 게이트웨이만, 관리자 API는 SSO만, 신원 헤더는 우리가 확인한 값만, gaia 대화 격리, 로그의 키 가림, 사용자에게는 오류 id만 |  |
 | 복원력 | Redis 신호를 놓치면 폴링이, Stream 이벤트를 놓치면 복구 루프가, executor 취소와 배치 끄기가 실패하면 재시도 루프가 메운다. Redis 장애 전환은 재시작 없이 다시 붙는다 |  |
 | 운영성 | 요청 ID(`X-Request-ID`)를 executor까지 전달, 감사 로그, 실패마다 오류 id, 두 DB 풀의 `application_name` 구분 | [03 운영자 가이드](03-운영자-가이드.md) |
 | 변경 용이성 | 프롬프트, skill, tool은 파일이고 코드 변경 없이 바꾼다. 이벤트와 멈춤 요청은 계약 한 곳에서 정의한다 | [01 8절](01-소스코드-설명서.md#8-기능-추가-가이드) |
 | Agent의 폭주 방지 | 턴당 모델 호출 40회, 같은 도구의 연속 실패 3회(어떤 오류든 5회), 그래프 재귀 한도 200, 분석 담당의 무응답 2회, 대화 요약(3만 토큰 어림) | [01 3.4절](01-소스코드-설명서.md#34-agent) |
 
-부하 측정값은 `docs/load-design.md`에 있다(개발 장비, mock LLM 기준). 운영 환경의 값은 아니다.
 
 ---
 
