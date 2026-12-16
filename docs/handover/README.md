@@ -1,4 +1,4 @@
-# pr-agentic-service 인수인계 문서
+# gaia-api-service 인수인계 문서
 
 기준: 스키마 리비전 `0009`
 
@@ -13,7 +13,6 @@
 | [03-운영자-가이드](03-운영자-가이드.md) | 부하 지점, 스케일과 재시작, 장애 진단, 진단 SQL, 운영 작업, 금지 사항, 설정 | 운영자 |
 | [04-유지보수-가이드](04-유지보수-가이드.md) | 작업 규칙, 변경 체크리스트, 함께 고칠 문서, 의존성, 정기 점검, 남은 일 | 개발자, 운영자 |
 | [05-SDD-소프트웨어-설계서](05-SDD-소프트웨어-설계서.md) | 요구사항과 제약, 아키텍처 뷰, 동적 설계, 인터페이스, 품질 속성, 추적표 | 설계 검토자 |
-| [06-ADR-아키텍처-결정-기록](06-ADR-아키텍처-결정-기록.md) | 구조를 정한 결정과 그 이유, 유보된 결정 | 구조를 바꾸려는 사람 |
 
 이전 세트(`00-handover.md`, `01-source-guide.md`, `02-db-logical.md`, `03-db-physical.md`, `04-operator-guide.md`, 2026-11-22 기준)는 이 세트로 대체했다.
 
@@ -21,15 +20,15 @@
 
 ## 1. 서비스 정의
 
-pr-agentic-service는 사내 데이터 분석 Agent 서비스다.
+gaia-api-service는 사내 데이터 분석 Agent 서비스다.
 
 - 사용자가 채팅으로 분석을 요청하면 Agent가 분석 계획을 세워 승인을 받고, 분석 코드를 executor에 보내 실행하고, 결과를 읽어 리포트를 쓴다. Agent는 분석 코드를 직접 실행하지 않는다.
 - 사용자, 프로젝트, 세션 계층을 가진 채팅 API다. 브라우저는 사내 SSO로 로그인한다.
-- 다른 서비스와 에이전트가 executor와 pr-batch를 쓸 때 거치는 게이트웨이다. API 키(`X-Api-Key`)를 이 서비스가 발급하고, 키마다 주인(사용자)이 있다.
-- pr-batch의 배치 실행이 성공하면 그 결과를 분석한 리포트를 자동으로 만든다.
+- 다른 서비스와 에이전트가 executor와 batch를 쓸 때 거치는 게이트웨이다. API 키(`X-Api-Key`)를 이 서비스가 발급하고, 키마다 주인(사용자)이 있다.
+- batch의 배치 실행이 성공하면 그 결과를 분석한 리포트를 자동으로 만든다.
 - gaia 템플릿의 FastAPI 앱에 붙어 동작하고, gaia 채팅 화면에서 workflow `dtest.analyst`로도 쓸 수 있다.
 
-하지 않는 것: 분석 코드 실행과 커널 관리(executor), 배치 예약과 실행(pr-batch), 분석 tool의 내용(별도 담당이 관리. `src/dtest/assets/`는 예시 수준), 프론트엔드 화면(테스트 콘솔 `/dev/`만 있다).
+하지 않는 것: 분석 코드 실행과 커널 관리(executor), 배치 예약과 실행(batch), 분석 tool의 내용(별도 담당이 관리. `src/dtest/assets/`는 예시 수준), 프론트엔드 화면(테스트 콘솔 `/dev/`만 있다).
 
 ---
 
@@ -55,7 +54,7 @@ flowchart LR
   AG --> LLM[LLM 게이트웨이]
   AG --> EX[executor]
   API --> EX
-  API --> PB[pr-batch]
+  API --> PB[batch]
   EX -->|이벤트 Stream| RD
   AG <--> PV[(공유 PV)]
   EX <--> PV
@@ -66,7 +65,7 @@ flowchart LR
 | PostgreSQL (pgvector) | 앱 테이블 19개, LangGraph checkpoint와 store | 모든 요청 실패, run 실행 중단. 돌아오면 재시작 없이 복구 |
 | Redis | 로그인 세션, SSE 전달, run 깨우기, executor 이벤트 Stream, 취소 재시도 목록 | 로그인 확인이 실패해 인증이 필요한 요청이 모두 실패 |
 | executor | 분석 코드 실행, 노트북, Artifact | 분석 실패, 게이트웨이와 결과물 조회 502/504. 일반 대화는 정상 |
-| pr-batch | 배치 등록과 조회(게이트웨이로 중계) | 배치 호출만 502/504 |
+| batch | 배치 등록과 조회(게이트웨이로 중계) | 배치 호출만 502/504 |
 | LLM 게이트웨이 (OpenAI 호환) | 모델 호출 | run이 `failed`로 끝난다 |
 | 임베딩 게이트웨이 | 워크플로우 유사도 검색 | 워크플로우 추천만 안 된다 |
 | SSO(IdP) | 로그인 | 새 로그인 불가. 이미 로그인한 세션은 유지 |
@@ -89,7 +88,7 @@ flowchart LR
 | Redis | redis-py 7.4.1 (`>=7,<8`). 서버는 6.2 이상(`XAUTOCLAIM`) |
 | HTTP 클라이언트 | httpx 0.28.1 |
 | 패키지 관리 | uv (`uv.lock`). `[tool.uv] package = false` |
-| 품질 도구 | pytest, ruff(줄 길이 79), ty |
+| 품질 도구 | ruff(줄 길이 79), ty |
 
 버전은 `uv.lock`에 잠긴 값이다. HCP 라이브러리와 gaia 템플릿의 기본 의존성은 `pyproject.toml`에 더한 뒤 `uv lock`을 다시 한다(`docs/internal-network.md`).
 
@@ -126,7 +125,7 @@ flowchart LR
 | `LLM_API_KEY`, `EMBEDDING_API_KEY` | 모델, 임베딩 게이트웨이 키 | 게이트웨이 |
 | `EXECUTOR_API_KEY` | executor를 부르는 우리 키 | executor에 등록된 키 |
 | `EXECUTOR_ADMIN_API_KEY` | executor 운영 API용 키. 비면 관리자 화면의 런타임·정비 기능만 503 | executor |
-| `BATCH_API_KEY` | pr-batch를 부르는 우리 키 | pr-batch에 등록된 키 |
+| `BATCH_API_KEY` | batch를 부르는 우리 키 | batch에 등록된 키 |
 | `PHOENIX_API_KEY` | Phoenix 키(선택) | Phoenix |
 
 - `config.{dev,stg,prd}.yml`의 `<...>` 자리표시에 실제 값을 채운다. 자리표시가 하나라도 남으면 기동이 거부된다.
@@ -144,8 +143,8 @@ flowchart LR
 | 2026-11-24 | executor의 커널·자원 사용량 조회, 남겨진 커널 삭제를 게이트웨이로 중계 | 01 3.2절 |
 | 2026-11-25 | 관리자가 브라우저에서 Execution을 취소(다른 tenant 포함) | 01 3.2절 |
 | 2026-12-02 | 관리자가 tenant를 골라 모든 사용자의 배치를 읽기(`/api/v1/admin/batch/...`) | 01 3.2절 |
-| 2026-12-03 | API 키를 한 사람의 것으로 묶음(`api_clients.owner_user_id`, 리비전 `0009`). 들어오는 `X-User-Id`를 읽지 않음. 주인 없는 이전 키는 401 | 01 3.3절, 05 6절, ADR-008 |
-| 2026-12-03 | gaia 대화를 사용자별 "가이아" 프로젝트로 격리. 프로젝트 메모리와 지침을 읽지 않음. 로그인한 적 없는 사번은 만들지 않음 | 01 6절, ADR-010 |
+| 2026-12-03 | API 키를 한 사람의 것으로 묶음(`api_clients.owner_user_id`, 리비전 `0009`). 들어오는 `X-User-Id`를 읽지 않음. 주인 없는 이전 키는 401 | 01 3.3절, 05 6절 |
+| 2026-12-03 | gaia 대화를 사용자별 "가이아" 프로젝트로 격리. 프로젝트 메모리와 지침을 읽지 않음. 로그인한 적 없는 사번은 만들지 않음 | 01 6절 |
 | 2026-12-06 | 끝난 Execution 정리(purge)와 Execution을 넘나드는 Artifact 목록 중계 | 01 3.2절 |
 | 2026-12-06 | 재개된 도구 호출이 처음과 같은 경로를 가도록 수정(코드 폴더 선점, 커널 생존 확인 1회) | 01 7절 |
 | 2026-12-06 | 노트북 보기 화면과 콘솔에서 값이 스크립트로 실행되지 않게 수정 | |
@@ -180,7 +179,7 @@ flowchart LR
 | `docs/api-guide.md` | 프론트엔드 연동(API, SSE, HITL) |
 | `docs/design/` | 설계 문서 |
 | `docs/specs/` | 서비스 간 인증, SSO 확인 절차, Workflow 1.0 |
-| `docs/gateway/` | executor, pr-batch 게이트웨이 명세(외부 호출자용) |
+| `docs/gateway/` | executor, batch 게이트웨이 명세(외부 호출자용) |
 | `docs/tool-authoring.md` | 분석 tool 파일 작성 규칙 |
 | `docs/phoenix-tracing.md` | Phoenix 추적 |
 | `docs/deliverables/` | 개발 산출물(아키텍처, ERD, Table 정의서, 매뉴얼, Redis 정의서) |
@@ -195,7 +194,7 @@ flowchart LR
 |---|---|---|
 | 서비스 개발·운영 | (작성 필요) | (작성 필요) |
 | executor | (작성 필요) | (작성 필요) |
-| pr-batch | (작성 필요) | (작성 필요) |
+| batch | (작성 필요) | (작성 필요) |
 | 분석 skill·tool | (작성 필요) | (작성 필요) |
 | DB(사내 서비스형 PostgreSQL), Redis | (작성 필요) | (작성 필요) |
 | SSO(IdP) | (작성 필요) | (작성 필요) |
