@@ -74,12 +74,12 @@ flowchart LR
 | 외부 요소 | 관계 | 계약 |
 |---|---|---|
 | 브라우저(프런트엔드) | 채팅, SSE, 관리 화면 | OpenAPI |
-| 다른 서비스·에이전트 | 게이트웨이로 executor와 batch 사용 |  |
-| gaia | workflow `dtest.analyst`로 호출 |  |
+| 다른 서비스·에이전트 | 게이트웨이로 executor와 batch 사용 | [01 3.2절](01-소스코드-설명서.md#32-api_service) |
+| gaia | workflow `dtest.analyst`로 호출 | [6.7절](#67-gaia) |
 | PostgreSQL | 상태의 원본이자 인스턴스 사이의 조율 수단(큐, lease, advisory lock) | [02 DB 설계서](02-DB-설계서.md) |
-| Redis | 로그인 세션, 이벤트 발행/구독, run 깨우기, executor 이벤트 Stream |  |
-| executor | 코드 실행, 결과, Artifact | executor의 인수인계 문서 |
-| batch | 배치 등록과 실행 |  |
+| Redis | 로그인 세션, 이벤트 발행/구독, run 깨우기, executor 이벤트 Stream | [02 6.2절](02-DB-설계서.md#62-redis) |
+| executor | 코드 실행, 결과, Artifact | [6.6절](#66-executor와-batch) |
+| batch | 배치 등록과 실행 | [6.6절](#66-executor와-batch) |
 | 공유 저장소 | 우리가 코드 파일을 쓰고 executor가 결과를 쓴다 | [02 6.1절](02-DB-설계서.md#61-공유-pv) |
 | LLM·임베딩 게이트웨이 | 채팅 모델, 임베딩(워크플로우 검색) | 설정 `MODELS`, `EMBEDDING_*` |
 | SSO | 사번과 이름 확인 | `src/dtest/idp_login.py` |
@@ -386,7 +386,6 @@ workflow `dtest.analyst`(`src/workflows/dtest/analyst.py`)가 LangGraph graph를
 | 운영성 | 요청 ID(`X-Request-ID`)를 executor까지 전달, 감사 로그, 실패마다 오류 id, 두 DB 풀의 `application_name` 구분 | [03 운영자 가이드](03-운영자-가이드.md) |
 | 변경 용이성 | 프롬프트, skill, tool은 파일이고 코드 변경 없이 바꾼다. 이벤트와 멈춤 요청은 계약 한 곳에서 정의한다 | [01 8절](01-소스코드-설명서.md#8-기능-추가-가이드) |
 | Agent의 폭주 방지 | 턴당 모델 호출 40회, 같은 도구의 연속 실패 3회(어떤 오류든 5회), 그래프 재귀 한도 200, 분석 담당의 무응답 2회, 대화 요약(3만 토큰 어림) | [01 3.4절](01-소스코드-설명서.md#34-agent) |
-
 
 ---
 
